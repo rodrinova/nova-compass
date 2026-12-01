@@ -9,7 +9,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Compass">
 <!-- Versão da app = número do pull request que a publicou; aparece no aviso de atualização -->
-<meta name="app-version" content="240">
+<meta name="app-version" content="241">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <title>NOVA Compass</title>
 <!-- Ícone: o N ameixa com brilho no fundo preto (assets/brand/gerador/render-icons.js) -->
@@ -178,8 +178,8 @@
   .forgot-btn { display: block; margin: var(--sp-3) auto 0; background: none; border: none; color: var(--accent); font: inherit; font-size: var(--fs-md); font-weight: var(--fw-semibold); cursor: pointer; padding: var(--sp-1-5) var(--sp-2); }
   .forgot-btn:disabled { opacity: .5; }
   .login-msg.success { color: var(--success); }
-  #reset-save-btn { width: 100%; padding: var(--sp-4); border: none; border-radius: var(--r-lg); background: var(--accent); color: var(--on-accent, #fff); font: inherit; font-size: var(--fs-base); font-weight: var(--fw-semibold); cursor: pointer; margin-top: var(--sp-1); }
-  #reset-save-btn:disabled { opacity: .6; }
+  #reset-save-btn, #invite-btn { width: 100%; padding: var(--sp-4); border: none; border-radius: var(--r-lg); background: var(--accent); color: var(--on-accent, #fff); font: inherit; font-size: var(--fs-base); font-weight: var(--fw-semibold); cursor: pointer; margin-top: var(--sp-1); }
+  #reset-save-btn:disabled, #invite-btn:disabled { opacity: .6; }
   .login-msg { font-size: var(--fs-sm); margin-top: var(--sp-3); text-align: center; }
   .login-msg.error { color: var(--danger); }
 
@@ -5329,6 +5329,13 @@
         <button id="reset-save-btn" class="login-like-btn">Guardar e entrar</button>
         <div id="reset-msg" class="login-msg"></div>
       </div>
+      <div id="invite-panel" hidden style="margin-top:4px;">
+        <div style="text-align:center;font-size:var(--fs-md);font-weight:var(--fw-semibold);color:var(--text);margin:0 0 4px;">Acesso ao sandbox do Investment Intelligence</div>
+        <div style="text-align:center;font-size:var(--fs-sm);color:var(--text-2);margin:0 0 12px;">Escreve o teu email. Recebes um email para definires a tua palavra-passe.</div>
+        <div class="field-group"><input type="email" id="invite-email" placeholder="Email" autocomplete="email"></div>
+        <button id="invite-btn" class="login-like-btn">Criar acesso</button>
+        <div id="invite-msg" class="login-msg"></div>
+      </div>
     </div>
   </div>
 
@@ -7552,9 +7559,38 @@ Grant-CsApplicationAccessPolicy -PolicyName "NOVA-Compass" -Global</pre>
       document.getElementById('new-pw-1').focus();
     }
     if (supabase.auth.onAuthStateChange) supabase.auth.onAuthStateChange(ev => { if (ev === 'PASSWORD_RECOVERY') showRecovery(); });
+    // Link de convite para o sandbox (?convite=CÓDIGO): a pessoa escreve o email; a função sandbox-signup confirma o
+    // convite, cria a conta já em modo sandbox e manda o email para definir a palavra-passe
+    function showInvite(code) {
+      showLogin();
+      ['email-input', 'password-input', 'login-btn', 'forgot-btn', 'toggle-pw'].forEach(id => { const e = document.getElementById(id); if (e) (e.closest('.field-group') || e).style.display = 'none'; });
+      document.getElementById('invite-panel').hidden = false;
+      const inp = document.getElementById('invite-email'), btn = document.getElementById('invite-btn'), msg = document.getElementById('invite-msg');
+      inp.focus();
+      const go = async () => {
+        msg.className = 'login-msg'; msg.textContent = '';
+        const email = inp.value.trim();
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { msg.textContent = 'Escreve um email válido.'; msg.classList.add('error'); return; }
+        btn.disabled = true; btn.textContent = 'A criar...';
+        try {
+          const r = await fetch(SUPABASE_URL + '/functions/v1/sandbox-signup', { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: SUPABASE_ANON_KEY }, body: JSON.stringify({ code, email }) });
+          const j = await r.json().catch(() => ({}));
+          if (!r.ok || !j.ok) throw new Error(j.error || 'Não foi possível criar o acesso.');
+          document.getElementById('invite-panel').querySelectorAll('.field-group, #invite-btn').forEach(e => { e.style.display = 'none'; });
+          msg.textContent = j.mail === false ? 'Conta criada. O email não seguiu: volta ao ecrã de entrada e usa «Esqueci-me da palavra-passe».' : `Pronto. Enviámos um email para ${email} com o link para definires a palavra-passe. Abre-o neste aparelho.`;
+          msg.classList.add('success');
+          history.replaceState(null, '', location.pathname);
+        } catch (e) { msg.textContent = e.message; msg.classList.add('error'); }
+        finally { btn.disabled = false; btn.textContent = 'Criar acesso'; }
+      };
+      btn.addEventListener('click', go);
+      inp.addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
+    }
     async function init() {
       const { data: { session } } = await supabase.auth.getSession();
       if (recoveringFromLink) { showRecovery(); return; }
+      const invite = (location.search.match(/[?&]convite=([a-f0-9]{20,64})/) || [])[1];
+      if (invite && !session) { showInvite(invite); return; }
       session ? showApp() : showLogin();
     }
     document.getElementById('forgot-btn').addEventListener('click', async () => {

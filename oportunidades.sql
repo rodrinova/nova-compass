@@ -231,3 +231,14 @@ create policy "sandbox own row" on public.ii_sandbox for all to authenticated
   with check (user_id = (select auth.uid()) and coalesce((select auth.jwt()) -> 'app_metadata' ->> 'sandbox', '') = 'true');
 revoke all on public.ii_sandbox from anon;
 grant select, insert, update, delete on public.ii_sandbox to authenticated;
+
+-- Convites para contas de sandbox (link ?convite=CÓDIGO). Só a função sandbox-signup (chave de serviço) lê e escreve.
+create table if not exists public.sandbox_invites (
+  code text primary key,
+  uses_left int not null default 3,
+  note text,
+  created_at timestamptz not null default now(),
+  last_used_at timestamptz
+);
+alter table public.sandbox_invites enable row level security;
+revoke all on public.sandbox_invites from anon, authenticated;
