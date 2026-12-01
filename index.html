@@ -9,7 +9,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Compass">
 <!-- Versão da app = número do pull request que a publicou; aparece no aviso de atualização -->
-<meta name="app-version" content="239">
+<meta name="app-version" content="240">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <title>NOVA Compass</title>
 <!-- Ícone: o N ameixa com brilho no fundo preto (assets/brand/gerador/render-icons.js) -->
@@ -185,6 +185,13 @@
 
   /* ---------- Estrutura: barra lateral + área principal ---------- */
   #app-screen { display: none; min-height: 100vh; }
+  /* Conta de sandbox do Investment Intelligence: só este módulo, sem menu, com uma faixa a dizer o que é */
+  body.sandbox .sidebar, body.sandbox .tabbar, body.sandbox #k-subnav, body.sandbox #top-idea-btn { display: none !important; }
+  body.sandbox .main { margin-left: 0; }
+  .sb-bar { position: sticky; top: 0; z-index: 60; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 8px 16px; background: #fff3a3; color: #1d1d1b; font-size: 0.8125rem; line-height: 1.35; }
+  .sb-bar b { font-weight: 650; letter-spacing: 0.02em; text-transform: uppercase; font-size: 0.75rem; }
+  .sb-bar span { flex: 1 1 240px; }
+  .sb-bar .text-btn { color: #1d1d1b; text-decoration: underline; }
   .sidebar {
     position: fixed; inset: 0 auto 0 0; width: var(--side-w);
     background: var(--bg-side);
@@ -5797,8 +5804,41 @@
 
     const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
-    // Dados de demonstração (MOCK_*) ficam inativos: não há forma de ligar este modo no build publicado.
-    const devMode = false;
+    // Dados de demonstração (MOCK_*): só ligam para as contas de sandbox do Investment Intelligence — contas que o
+    // administrador marca no Supabase com app_metadata.sandbox = true (o utilizador não consegue marcar-se). Não são
+    // membros da equipa, por isso o RLS das tabelas reais não lhes mostra nada; os terrenos fictícios que criam ficam
+    // na tabela ii_sandbox, só da própria conta. A app mostra-lhes apenas o Investment Intelligence.
+    let SANDBOX = false;
+    let devMode = false;
+    let sbTimer = null;
+    function sbSave() {
+      if (!SANDBOX) return;
+      clearTimeout(sbTimer);
+      sbTimer = setTimeout(async () => {
+        const data = { plots: mockPlots, investors: mockInvestors, presentations: mockPresentations, proposals: mockProposals, feas: mockFeasCfg };
+        const r = await supabase.from('ii_sandbox').upsert({ data, updated_at: new Date().toISOString() }, { onConflict: 'user_id' });
+        if (r.error) showToast('Não foi possível guardar o sandbox: ' + plainError(r.error.message));
+      }, 400);
+    }
+    async function sbStart(user) {
+      SANDBOX = devMode = true;
+      Object.assign(MOCK_MEMBER, { name: user.user_metadata?.name || String(user.email || '').split('@')[0] || 'Consultor', email: user.email || '', role: 'Partner' });
+      const r = await supabase.from('ii_sandbox').select('data').maybeSingle();
+      const d = r.data?.data || {};
+      mockPlots = d.plots || []; mockInvestors = d.investors || []; mockPresentations = d.presentations || []; mockProposals = d.proposals || []; mockFeasCfg = d.feas || null; feasCfgCache = null;
+      document.body.classList.add('sandbox');
+      if (!document.querySelector('.sb-bar')) {
+        const bar = document.createElement('div'); bar.className = 'sb-bar'; bar.setAttribute('role', 'note');
+        bar.innerHTML = '<b>Sandbox</b><span>Terrenos fictícios para experimentar valores. Só tu os vês; não entram nos dados da NOVA.</span><button type="button" class="text-btn" id="sb-clear">Apagar tudo</button><button type="button" class="text-btn" id="sb-out">Sair</button>';
+        document.getElementById('app-screen').prepend(bar);
+        bar.querySelector('#sb-clear').addEventListener('click', async () => {
+          if (!window.confirm('Apagar todos os terrenos deste sandbox? Não dá para desfazer.')) return;
+          await supabase.from('ii_sandbox').delete().eq('user_id', user.id); location.reload();
+        });
+        bar.querySelector('#sb-out').addEventListener('click', async () => { await supabase.auth.signOut(); location.reload(); });
+      }
+    }
+
     // ---------- Ícone da app instalada ----------
     // O Android (Chrome, app instalada pelo manifesto) troca o ícone sozinho quando o manifesto muda. O iPhone fixa o
     // ícone quando a app é adicionada ao ecrã principal e não deixa mudá-lo: aí, a app avisa uma vez como reinstalar.
@@ -6239,6 +6279,7 @@
       return st;
     }
     function openState(st) {
+      if (SANDBOX && !(st && ['opps', 'plot', 'feas'].includes(st.name))) return openOppsModule();
       if (!st || st.name === 'home') return showHome();
       const byName = {
         projects: openProjectsModule, horas: openHorasModule, settings: openSettingsModule, atas: openAtasModule, despesas: openDespesasModule,
@@ -6759,11 +6800,16 @@
       document.getElementById('home-date').textContent = hoje.charAt(0).toUpperCase() + hoje.slice(1);
     }
 
-    function showApp() {
+    async function showApp() {
+      // conta de sandbox (app_metadata.sandbox, marcada pelo administrador): só o Investment Intelligence com terrenos fictícios
+      if (!SANDBOX) {
+        const u = (await supabase.auth.getSession()).data.session?.user;
+        if (u?.app_metadata?.sandbox === true) await sbStart(u).catch(e => showError('abrir o sandbox', e));
+      }
       loginScreen.style.display = 'none';
       appScreen.style.display = 'block';
       renderSideUser();
-      setTimeout(() => appOpenNotices().catch(() => {}), 1600);   // pedidos resolvidos e novidades
+      if (!SANDBOX) setTimeout(() => appOpenNotices().catch(() => {}), 1600);   // pedidos resolvidos e novidades
       // atalho do ícone da app (manter premido → «Mostrar o meu cartão»): abre logo o cartão
       if (/[?&]card=1/.test(location.search)) { history.replaceState(null, '', location.pathname + location.hash); setTimeout(showMyCard, 50); }
       // deixa o gerador do QR pronto (o cartão abre sem esperar)
@@ -6774,6 +6820,7 @@
     }
 
     function showHome() {
+      if (SANDBOX) return openOppsModule();
       pushCurrentView({ name: 'home' });
       document.getElementById('nav-title').textContent = 'Hoje';
       hideAllViews();
@@ -20108,7 +20155,7 @@ Grant-CsApplicationAccessPolicy -PolicyName "NOVA-Compass" -Global</pre>
       return feasCfgCache;
     }
     async function saveFeasCfg(v) {
-      if (devMode) { mockFeasCfg = JSON.parse(JSON.stringify(v)); feasCfgCache = null; return; }
+      if (devMode) { mockFeasCfg = JSON.parse(JSON.stringify(v)); feasCfgCache = null; sbSave(); return; }
       const r = await supabase.from('app_settings').upsert({ key: 'feasibility', value: v, updated_at: new Date().toISOString() });
       if (r.error) throw r.error;
       feasCfgCache = null;
@@ -20775,7 +20822,7 @@ Grant-CsApplicationAccessPolicy -PolicyName "NOVA-Compass" -Global</pre>
         return {
           plots: mockPlots, investors: mockInvestors, presentations: mockPresentations, proposals: mockProposals,
           types: typesOtherLast((oppsTypeNames = Object.fromEntries(MOCK_PROJECT_TYPES.map(t => [t.id, t.name])), MOCK_PROJECT_TYPES).map(t => ({ ...t, size_measure: MOCK_PT_EXTRA[t.id] || 'area' }))),
-          members: await loadAllMembers(), clients: MOCK_CLIENT_ROWS
+          members: SANDBOX ? [MOCK_MEMBER] : await loadAllMembers(), clients: SANDBOX ? [] : MOCK_CLIENT_ROWS
         };
       }
       const [pl, iv, pr, fp, ty, cl] = await Promise.all([
@@ -35282,7 +35329,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
 
     // Escritas genéricas (no modo de demonstração, alteram os dados de exemplo)
     async function dbUpdate(table, id, patch, mockArr) {
-      if (devMode) { const o = (mockArr || []).find(x => String(x.id) === String(id)); if (o) Object.assign(o, patch); return; }
+      if (devMode) { const o = (mockArr || []).find(x => String(x.id) === String(id)); if (o) Object.assign(o, patch); sbSave(); return; }
       const r = await supabase.from(table).update(patch).eq('id', id);
       if (r.error) throw r.error;
     }
@@ -35299,7 +35346,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
       return { data, error: null };
     }
     async function dbInsert(table, row, mockArr) {
-      if (devMode) { const o = { id: table + '-' + Date.now(), ...row }; if (mockArr) mockArr.push(o); return o; }
+      if (devMode) { const o = { id: table + '-' + Date.now(), ...row }; if (mockArr) mockArr.push(o); sbSave(); return o; }
       const r = await supabase.from(table).insert(row).select().single();
       if (r.error) throw r.error;
       return r.data;
@@ -35313,7 +35360,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
       await dbDelete(table, id, mockArr);
       showToast(label, { ms: 8000, undo: snap ? async () => {
         try {
-          if (devMode) mockArr.push(snap);
+          if (devMode) { mockArr.push(snap); sbSave(); }
           else { const r = await supabase.from(table).insert(snap); if (r.error) throw r.error; }
           showToast('Reposto'); refresh && refresh();
         } catch (e) { showError('repor', e); }
@@ -35321,7 +35368,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
       refresh && refresh();
     }
     async function dbDelete(table, id, mockArr) {
-      if (devMode) { const i = (mockArr || []).findIndex(x => String(x.id) === String(id)); if (i >= 0) mockArr.splice(i, 1); return; }
+      if (devMode) { const i = (mockArr || []).findIndex(x => String(x.id) === String(id)); if (i >= 0) mockArr.splice(i, 1); sbSave(); return; }
       const r = await supabase.from(table).delete().eq('id', id);
       if (r.error) throw r.error;
     }
