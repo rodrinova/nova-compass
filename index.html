@@ -9,7 +9,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Compass">
 <!-- Versão da app = número do pull request que a publicou; aparece no aviso de atualização -->
-<meta name="app-version" content="243">
+<meta name="app-version" content="244">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <title>NOVA Compass</title>
 <!-- Ícone: o N ameixa com brilho no fundo preto (assets/brand/gerador/render-icons.js) -->
@@ -5817,15 +5817,63 @@
     // na tabela ii_sandbox, só da própria conta. A app mostra-lhes apenas o Investment Intelligence.
     let SANDBOX = false;
     let devMode = false;
-    let sbTimer = null;
+    let sbTimer = null, sbSeeded = 0;
     function sbSave() {
       if (!SANDBOX) return;
       clearTimeout(sbTimer);
       sbTimer = setTimeout(async () => {
-        const data = { plots: mockPlots, investors: mockInvestors, presentations: mockPresentations, proposals: mockProposals, feas: mockFeasCfg };
+        const data = { plots: mockPlots, investors: mockInvestors, presentations: mockPresentations, proposals: mockProposals, feas: mockFeasCfg, seed: sbSeeded };
         const r = await supabase.from('ii_sandbox').upsert({ data, updated_at: new Date().toISOString() }, { onConflict: 'user_id' });
         if (r.error) showToast('Não foi possível guardar o sandbox: ' + plainError(r.error.message));
       }, 400);
+    }
+    // Base de exemplo do sandbox: terrenos, investidores e apresentações fictícios (nomes, moradas e números inventados),
+    // para o consultor ter com que experimentar. Entra uma vez por conta (data.seed); «Recomeçar» repõe só isto.
+    const SB_SEED_V = 1;
+    function sbSeed() {
+      const T = (t0, t1, t2, t3) => [{ name: 'T0', units: null, area: 35, price: t0, rent: null }, { name: 'T1', units: null, area: 55, price: t1, rent: null },
+        { name: 'T2', units: null, area: 75, price: t2, rent: null }, { name: 'T3', units: null, area: 100, price: t3, rent: null }];
+      const P = (o) => ({ status: 'analysis', origin: 'network', client_id: null, source_name: '', scout_id: 'mock-member-1', maps_url: '', docs_url: '', has_approved_project: false,
+        pdm_class: '', pdm_index: null, max_floors: null, buildable_area: null, fractions_est: null, build_cost_m2: null, other_costs_pct: null, sale_price_m2: null, sellable_ratio: null,
+        risks: '', variant_of: null, created_by: 'mock-member-1', ...o, project_type_ids: [o.project_type_id], notes: (o.notes ? o.notes + ' ' : '') + '(Exemplo fictício.)' });
+      return {
+        plots: [
+          P({ id: 'sbx-p1', name: 'Exemplo · Lote das Camélias', status: 'analysis', address: 'Rua das Camélias, 40', municipality: 'Vila Nova de Gaia', parish: 'Canidelo', lat: 41.1265, lng: -8.6440,
+            land_area: 1800, asking_price: 620000, project_type_id: 'pt-1', pdm_class: 'Espaço central — tipo II', pdm_index: 1.1, max_floors: 5, created_at: '2026-10-06T10:00:00Z',
+            notes: 'Frente de rua com 32 m, perto da praia.', risks: 'Confirmar a cota de cheia junto ao ribeiro a poente.',
+            feasibility: { acq_other: 3000, below_area: 650, sale_mode: 'typology', mix: { T1: 30, T2: 50, T3: 20 }, typ_markup: 10, typologies: T(null, 260000, 340000, 450000), cost: { housing: 1550, common: 1150, parking: 750 } } }),
+          P({ id: 'sbx-p2', name: 'Exemplo · Quinta do Souto', status: 'presented', address: 'Travessa do Souto', municipality: 'Maia', parish: 'Moreira', lat: 41.2405, lng: -8.6340,
+            land_area: 5200, asking_price: 520000, project_type_id: 'pt-2', pdm_class: 'Espaço habitacional — baixa densidade', pdm_index: 0.25, max_floors: 2, created_at: '2026-09-22T10:00:00Z',
+            notes: 'Dá para 8 a 10 moradias em banda.', risks: 'Arruamento novo a ceder à câmara.',
+            feasibility: { acq_other: 3000, below_area: 0, green_area: 900, infra_area: 600, sale_mode: 'typology', mix: { T3: 100 }, typ_markup: 10, typologies: T(null, null, null, 460000), cost: { housing: 1400, common: 900, green: 80, infra: 700 } } }),
+          P({ id: 'sbx-p3', name: 'Exemplo · Prédio da Rua Nova', status: 'proposal', origin: 'client', address: 'Rua Nova, 112', municipality: 'Porto', parish: 'Bonfim', lat: 41.1490, lng: -8.5960,
+            land_area: 320, asking_price: 950000, project_type_id: 'pt-3', has_approved_project: false, max_floors: 4, buildable_area: 980, created_at: '2026-09-08T10:00:00Z',
+            notes: 'Prédio devoluto com fachada a manter.', risks: 'Estado da estrutura de madeira por avaliar.',
+            feasibility: { acq_other: 3000, housing_area: 980, below_area: 0, sale_mode: 'typology', mix: { T0: 20, T1: 50, T2: 30 }, typ_markup: 10, typologies: T(210000, 290000, 390000, null), cost: { housing: 1850, common: 1300 }, rent_on: true, rent_m2: 17 } }),
+          P({ id: 'sbx-p4', name: 'Exemplo · Terreno do Alto', status: 'registered', address: 'Rua do Alto, s/n', municipality: 'Matosinhos', parish: 'Custóias', lat: 41.2040, lng: -8.6450,
+            land_area: 2600, asking_price: 540000, project_type_id: 'pt-1', pdm_class: 'Espaço habitacional — tipo I', pdm_index: 0.9, max_floors: 4, created_at: '2026-11-12T10:00:00Z',
+            notes: 'Acabou de entrar; ainda sem estudo.', feasibility: { acq_other: 3000 } }),
+          P({ id: 'sbx-p5', name: 'Exemplo · Armazém da Zona Industrial', status: 'analysis', address: 'Zona Industrial, lote 18', municipality: 'Ovar', parish: 'Esmoriz', lat: 40.9580, lng: -8.6220,
+            land_area: 9000, asking_price: 300000, project_type_id: 'pt-4', pdm_class: 'Espaço de atividades económicas', max_floors: 1, created_at: '2026-10-20T10:00:00Z',
+            notes: 'Bom acesso à A29.', risks: 'Linha de média tensão a atravessar o lote.', feasibility: { acq_other: 3000 } }),
+          P({ id: 'sbx-p6', name: 'Exemplo · Lote da Avenida', status: 'lost', address: 'Avenida da República, 900', municipality: 'Vila Nova de Gaia', parish: 'Mafamude', lat: 41.1215, lng: -8.6115,
+            land_area: 700, asking_price: 1200000, project_type_id: 'pt-1', pdm_index: 1.6, max_floors: 7, created_at: '2026-08-30T10:00:00Z', closed_reason: 'Preço pedido acima do que o estudo aguenta.',
+            feasibility: { acq_other: 3000, below_area: 500, sale_mode: 'typology', mix: { T1: 40, T2: 60 }, typ_markup: 10, typologies: T(null, 280000, 370000, null), cost: { housing: 1600, common: 1200, parking: 800 } } })
+        ],
+        investors: [
+          { id: 'sbx-i1', name: 'Investidor A (exemplo)', company: 'Atlas Capital (fictício)', email: '', phone: '', client_id: null, project_type_ids: ['pt-1'], fractions_min: 10, fractions_max: 40, invest_min: 1500000, invest_max: 6000000, zones: ['Porto', 'Vila Nova de Gaia', 'Matosinhos'], approved_pref: 'any', notes: 'Fundo focado em habitação para venda.', active: true, strategy: 'sale', min_roi: 20, min_yield: null, segment: 'medio', tags: ['metro'] },
+          { id: 'sbx-i2', name: 'Investidor B (exemplo)', company: 'Família Douro (fictício)', email: '', phone: '', client_id: null, project_type_ids: ['pt-1', 'pt-3'], fractions_min: 4, fractions_max: 15, invest_min: 500000, invest_max: 2000000, zones: ['Porto'], approved_pref: 'any', notes: 'Prefere reabilitação no centro para arrendar.', active: true, strategy: 'rent', min_roi: null, min_yield: 5.5, segment: 'premium', tags: ['centro'] },
+          { id: 'sbx-i3', name: 'Investidor C (exemplo)', company: '', email: '', phone: '', client_id: null, project_type_ids: ['pt-2'], fractions_min: null, fractions_max: null, invest_min: 400000, invest_max: 1500000, zones: ['Maia', 'Matosinhos'], approved_pref: 'approved', notes: 'Só com projeto aprovado.', active: true, strategy: 'sale', min_roi: 15, min_yield: null, segment: 'premium', tags: [] },
+          { id: 'sbx-i4', name: 'Investidor D (exemplo)', company: 'Norte Logística (fictício)', email: '', phone: '', client_id: null, project_type_ids: ['pt-4'], fractions_min: null, fractions_max: null, invest_min: 800000, invest_max: 5000000, zones: ['Ovar', 'Santa Maria da Feira', 'Maia'], approved_pref: 'any', notes: 'Armazéns para arrendar a operadores logísticos.', active: true, strategy: 'rent', min_roi: null, min_yield: 7, segment: 'medio', tags: ['logística'] },
+          { id: 'sbx-i5', name: 'Investidor E (exemplo)', company: '', email: '', phone: '', client_id: null, project_type_ids: ['pt-1', 'pt-2'], fractions_min: 2, fractions_max: 12, invest_min: 300000, invest_max: 1200000, zones: ['Vila Nova de Gaia'], approved_pref: 'any', notes: 'Primeiro investimento; quer acompanhamento próximo.', active: true, strategy: 'both', min_roi: 18, min_yield: 5, segment: 'medio', tags: [] }
+        ],
+        presentations: [
+          { id: 'sbx-a1', plot_id: 'sbx-p2', investor_id: 'sbx-i3', presented_on: '2026-10-02', status: 'interested', notes: 'Quer ver o estudo com 10 moradias.', created_at: '2026-10-02T10:00:00Z' },
+          { id: 'sbx-a2', plot_id: 'sbx-p2', investor_id: 'sbx-i5', presented_on: '2026-10-05', status: 'presented', notes: '', created_at: '2026-10-05T10:00:00Z' },
+          { id: 'sbx-a3', plot_id: 'sbx-p3', investor_id: 'sbx-i2', presented_on: '2026-09-20', status: 'proposal', notes: 'Pediu proposta de honorários.', created_at: '2026-09-20T10:00:00Z' },
+          { id: 'sbx-a4', plot_id: 'sbx-p6', investor_id: 'sbx-i1', presented_on: '2026-09-05', status: 'declined', notes: 'Preço do terreno demasiado alto.', created_at: '2026-09-05T10:00:00Z' }
+        ]
+      };
     }
     async function sbStart(user) {
       SANDBOX = devMode = true;
@@ -5833,13 +5881,19 @@
       const r = await supabase.from('ii_sandbox').select('data').maybeSingle();
       const d = r.data?.data || {};
       mockPlots = d.plots || []; mockInvestors = d.investors || []; mockPresentations = d.presentations || []; mockProposals = d.proposals || []; mockFeasCfg = d.feas || null; feasCfgCache = null;
+      // base de exemplo (uma vez por conta; junta-se ao que já lá está)
+      if ((d.seed || 0) < SB_SEED_V) {
+        const ex = sbSeed(), add = (arr, list) => { const ids = new Set(arr.map(x => String(x.id))); list.forEach(x => { if (!ids.has(x.id)) arr.push(x); }); };
+        add(mockPlots, ex.plots); add(mockInvestors, ex.investors); add(mockPresentations, ex.presentations);
+        sbSeeded = SB_SEED_V; sbSave();
+      } else sbSeeded = d.seed;
       document.body.classList.add('sandbox'); document.body.dataset.formal = '1';
       if (!document.querySelector('.sb-bar')) {
         const bar = document.createElement('div'); bar.className = 'sb-bar'; bar.setAttribute('role', 'note');
-        bar.innerHTML = '<b>Sandbox</b><span>Terrenos fictícios para experimentar valores. Visíveis apenas para si; não entram nos dados da NOVA.</span><button type="button" class="text-btn" id="sb-clear">Apagar tudo</button><button type="button" class="text-btn" id="sb-out">Sair</button>';
+        bar.innerHTML = '<b>Sandbox</b><span>Terrenos fictícios para experimentar valores. Visíveis apenas para si; não entram nos dados da NOVA.</span><button type="button" class="text-btn" id="sb-clear">Recomeçar</button><button type="button" class="text-btn" id="sb-out">Sair</button>';
         document.getElementById('app-screen').prepend(bar);
         bar.querySelector('#sb-clear').addEventListener('click', async () => {
-          if (!window.confirm('Apagar todos os terrenos deste sandbox? Não dá para desfazer.')) return;
+          if (!window.confirm('Apagar tudo o que criou e voltar aos exemplos iniciais? Não dá para desfazer.')) return;
           await supabase.from('ii_sandbox').delete().eq('user_id', user.id); location.reload();
         });
         bar.querySelector('#sb-out').addEventListener('click', async () => { await supabase.auth.signOut(); location.reload(); });
