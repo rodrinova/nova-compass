@@ -214,3 +214,20 @@ alter table public.land_plots add column if not exists constraints jsonb not nul
 
 -- N.º do processo do projeto aprovado (quando has_approved_project)
 alter table public.land_plots add column if not exists approved_process text;
+
+-- Sandbox do Investment Intelligence: contas marcadas com app_metadata.sandbox = true (só o administrador marca:
+--   update auth.users set raw_app_meta_data = raw_app_meta_data || '{"sandbox":true}' where email = '…';)
+-- veem apenas terrenos fictícios, guardados aqui, um registo por conta. Não são membros da equipa: o RLS das
+-- tabelas reais não lhes mostra nada.
+create table if not exists public.ii_sandbox (
+  user_id uuid primary key default auth.uid() references auth.users(id) on delete cascade,
+  data jsonb not null default '{}'::jsonb,
+  updated_at timestamptz not null default now()
+);
+alter table public.ii_sandbox enable row level security;
+drop policy if exists "sandbox own row" on public.ii_sandbox;
+create policy "sandbox own row" on public.ii_sandbox for all to authenticated
+  using (user_id = (select auth.uid()) and coalesce((select auth.jwt()) -> 'app_metadata' ->> 'sandbox', '') = 'true')
+  with check (user_id = (select auth.uid()) and coalesce((select auth.jwt()) -> 'app_metadata' ->> 'sandbox', '') = 'true');
+revoke all on public.ii_sandbox from anon;
+grant select, insert, update, delete on public.ii_sandbox to authenticated;

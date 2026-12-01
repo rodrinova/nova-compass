@@ -32,6 +32,16 @@ const restJson = async (path: string, init: RequestInit = {}) => { const r = awa
 const userOf = (req: Request) => {
   try { const t = (req.headers.get("Authorization") || "").split(".")[1]; const p = JSON.parse(atob(t.replace(/-/g, "+").replace(/_/g, "/"))); return p.role === "authenticated" ? p.sub : null; } catch { return null; }
 };
+// Só a equipa: lê team_members com a sessão de quem chama (o RLS só mostra linhas a membros ativos). Uma conta que
+// não é da equipa (ex.: a de sandbox do Investment Intelligence) recebe 403 e nunca chega à chave de serviço.
+async function isTeam(req: Request) {
+  if (!userOf(req)) return false;
+  try {
+    const r = await fetch(`${SB_URL}/rest/v1/team_members?select=id&limit=1`, { headers: { apikey: Deno.env.get("SUPABASE_ANON_KEY") || SB_SERVICE, Authorization: req.headers.get("Authorization") || "" } });
+    if (!r.ok) return false;
+    const j = await r.json(); return Array.isArray(j) && j.length > 0;
+  } catch { return false; }
+}
 async function log(row: Record<string, unknown>) { if (SB_URL && SB_SERVICE) await rest("ai_usage", { method: "POST", body: JSON.stringify(row) }).catch(() => {}); }
 
 // ---------- utilização (dia do Google: começa à meia-noite da Califórnia) ----------
@@ -356,6 +366,7 @@ const SCHEMA_DRAFT = { type: "OBJECT", properties: { ident: STR, classif: STR, p
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
+  if (!(await isTeam(req))) return json({ error: "Só para a equipa da NOVA" }, 403);
   try {
     const b = await req.json().catch(() => ({}));
     if (b.action === "status") {
