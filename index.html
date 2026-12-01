@@ -9,7 +9,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Compass">
 <!-- Versão da app = número do pull request que a publicou; aparece no aviso de atualização -->
-<meta name="app-version" content="241">
+<meta name="app-version" content="242">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <title>NOVA Compass</title>
 <!-- Ícone: o N ameixa com brilho no fundo preto (assets/brand/gerador/render-icons.js) -->
@@ -5322,7 +5322,7 @@
       <button type="button" class="forgot-btn" id="forgot-btn">Esqueci-me da palavra-passe</button>
       <div id="login-msg" class="login-msg"></div>
       <div id="reset-panel" hidden style="margin-top:4px;">
-        <div style="text-align:center;font-size:var(--fs-md);font-weight:var(--fw-semibold);color:var(--text);margin:0 0 4px;">Define a tua nova palavra-passe</div>
+        <div style="text-align:center;font-size:var(--fs-md);font-weight:var(--fw-semibold);color:var(--text);margin:0 0 4px;" id="reset-title">Define a tua nova palavra-passe</div>
         <div style="text-align:center;font-size:var(--fs-sm);color:var(--text-2);margin:0 0 12px;">Pelo menos 8 caracteres</div>
         <div class="field-group"><input type="password" id="new-pw-1" placeholder="Nova palavra-passe" autocomplete="new-password"></div>
         <div class="field-group"><input type="password" id="new-pw-2" placeholder="Repetir a nova palavra-passe" autocomplete="new-password"></div>
@@ -5331,7 +5331,7 @@
       </div>
       <div id="invite-panel" hidden style="margin-top:4px;">
         <div style="text-align:center;font-size:var(--fs-md);font-weight:var(--fw-semibold);color:var(--text);margin:0 0 4px;">Acesso ao sandbox do Investment Intelligence</div>
-        <div style="text-align:center;font-size:var(--fs-sm);color:var(--text-2);margin:0 0 12px;">Escreve o teu email. Recebes um email para definires a tua palavra-passe.</div>
+        <div style="text-align:center;font-size:var(--fs-sm);color:var(--text-2);margin:0 0 12px;">Indique o seu email. Receberá uma mensagem para definir a sua palavra-passe.</div>
         <div class="field-group"><input type="email" id="invite-email" placeholder="Email" autocomplete="email"></div>
         <button id="invite-btn" class="login-like-btn">Criar acesso</button>
         <div id="invite-msg" class="login-msg"></div>
@@ -5833,10 +5833,10 @@
       const r = await supabase.from('ii_sandbox').select('data').maybeSingle();
       const d = r.data?.data || {};
       mockPlots = d.plots || []; mockInvestors = d.investors || []; mockPresentations = d.presentations || []; mockProposals = d.proposals || []; mockFeasCfg = d.feas || null; feasCfgCache = null;
-      document.body.classList.add('sandbox');
+      document.body.classList.add('sandbox'); document.body.dataset.formal = '1';
       if (!document.querySelector('.sb-bar')) {
         const bar = document.createElement('div'); bar.className = 'sb-bar'; bar.setAttribute('role', 'note');
-        bar.innerHTML = '<b>Sandbox</b><span>Terrenos fictícios para experimentar valores. Só tu os vês; não entram nos dados da NOVA.</span><button type="button" class="text-btn" id="sb-clear">Apagar tudo</button><button type="button" class="text-btn" id="sb-out">Sair</button>';
+        bar.innerHTML = '<b>Sandbox</b><span>Terrenos fictícios para experimentar valores. Visíveis apenas para si; não entram nos dados da NOVA.</span><button type="button" class="text-btn" id="sb-clear">Apagar tudo</button><button type="button" class="text-btn" id="sb-out">Sair</button>';
         document.getElementById('app-screen').prepend(bar);
         bar.querySelector('#sb-clear').addEventListener('click', async () => {
           if (!window.confirm('Apagar todos os terrenos deste sandbox? Não dá para desfazer.')) return;
@@ -7554,6 +7554,8 @@ Grant-CsApplicationAccessPolicy -PolicyName "NOVA-Compass" -Global</pre>
     const recoveringFromLink = /type=recovery/.test(location.hash + location.search);
     function showRecovery() {
       showLogin();
+      // conta de sandbox (consultor): tratamento formal
+      supabase.auth.getSession().then(({ data }) => { if (data.session?.user?.app_metadata?.sandbox === true) { const t = document.getElementById('reset-title'); if (t) t.textContent = 'Defina a sua palavra-passe'; } }).catch(() => {});
       ['email-input', 'password-input', 'login-btn', 'forgot-btn', 'toggle-pw'].forEach(id => { const e = document.getElementById(id); if (e) (e.closest('.field-group') || e).style.display = 'none'; });
       document.getElementById('reset-panel').hidden = false;
       document.getElementById('new-pw-1').focus();
@@ -7562,7 +7564,7 @@ Grant-CsApplicationAccessPolicy -PolicyName "NOVA-Compass" -Global</pre>
     // Link de convite para o sandbox (?convite=CÓDIGO): a pessoa escreve o email; a função sandbox-signup confirma o
     // convite, cria a conta já em modo sandbox e manda o email para definir a palavra-passe
     function showInvite(code) {
-      showLogin();
+      showLogin(); document.body.dataset.formal = '1';
       ['email-input', 'password-input', 'login-btn', 'forgot-btn', 'toggle-pw'].forEach(id => { const e = document.getElementById(id); if (e) (e.closest('.field-group') || e).style.display = 'none'; });
       document.getElementById('invite-panel').hidden = false;
       const inp = document.getElementById('invite-email'), btn = document.getElementById('invite-btn'), msg = document.getElementById('invite-msg');
@@ -7570,14 +7572,14 @@ Grant-CsApplicationAccessPolicy -PolicyName "NOVA-Compass" -Global</pre>
       const go = async () => {
         msg.className = 'login-msg'; msg.textContent = '';
         const email = inp.value.trim();
-        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { msg.textContent = 'Escreve um email válido.'; msg.classList.add('error'); return; }
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { msg.textContent = 'Indique um email válido.'; msg.classList.add('error'); return; }
         btn.disabled = true; btn.textContent = 'A criar...';
         try {
           const r = await fetch(SUPABASE_URL + '/functions/v1/sandbox-signup', { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: SUPABASE_ANON_KEY }, body: JSON.stringify({ code, email }) });
           const j = await r.json().catch(() => ({}));
           if (!r.ok || !j.ok) throw new Error(j.error || 'Não foi possível criar o acesso.');
           document.getElementById('invite-panel').querySelectorAll('.field-group, #invite-btn').forEach(e => { e.style.display = 'none'; });
-          msg.textContent = j.mail === false ? 'Conta criada. O email não seguiu: volta ao ecrã de entrada e usa «Esqueci-me da palavra-passe».' : `Pronto. Enviámos um email para ${email} com o link para definires a palavra-passe. Abre-o neste aparelho.`;
+          msg.textContent = j.mail === false ? 'Conta criada, mas a mensagem não seguiu. No ecrã de entrada, use «Esqueci-me da palavra-passe».' : `Pronto. Enviámos uma mensagem para ${email} com o link para definir a palavra-passe. Abra-o neste aparelho.`;
           msg.classList.add('success');
           history.replaceState(null, '', location.pathname);
         } catch (e) { msg.textContent = e.message; msg.classList.add('error'); }
@@ -7626,7 +7628,7 @@ Grant-CsApplicationAccessPolicy -PolicyName "NOVA-Compass" -Global</pre>
         showApp();
         showToast('Palavra-passe alterada');
       } catch (err) {
-        msg.textContent = 'Não foi possível guardar: ' + err.message + (/expired|invalid/i.test(err.message) ? ' — o link expirou; pede um novo em "Esqueci-me".' : '');
+        msg.textContent = 'Não foi possível guardar: ' + err.message + (/expired|invalid/i.test(err.message) ? (document.body.dataset.formal ? ' — o link expirou; peça um novo em "Esqueci-me da palavra-passe".' : ' — o link expirou; pede um novo em "Esqueci-me".') : '');
         msg.classList.add('error');
         btn.disabled = false; btn.textContent = 'Guardar e entrar';
       }
