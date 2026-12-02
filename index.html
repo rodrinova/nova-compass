@@ -4696,6 +4696,11 @@
   .dv-link:first-of-type { border-top: 0; }
   .dv-link span { color: var(--text-2); }
   #dev-view .muted { color: var(--text-3); font-style: normal; }
+  .dv-up { cursor: pointer; }
+  .dv-doc { flex-direction: column; align-items: flex-start; gap: 2px; }
+  .dv-doc > .text-btn { text-align: left; overflow-wrap: anywhere; word-break: break-word; padding: 0; max-width: 100%; white-space: normal; }
+  .dv-doc > span { font-size: var(--fs-xs); }
+  .dv-doc .text-btn.danger { padding: 0; margin-left: 6px; font-size: var(--fs-xs); }
   @media (max-width: 900px) { .dv-grid { grid-template-columns: 1fr; } }
   .ct-chip button { border: 0; background: none; color: inherit; cursor: pointer; font-size: 15px; line-height: 1; padding: 0 4px; }
   @media (max-width: 640px) { .ct-card { grid-template-columns: 1fr; } .ct-acts { align-items: flex-start; text-align: left; flex-direction: row; flex-wrap: wrap; gap: 4px 12px; } }
@@ -29730,8 +29735,13 @@ Grant-CsApplicationAccessPolicy -PolicyName "NOVA-Compass" -Global</pre>
               <div class="dv-link"><span>Capital por slot</span><b>${devEur(d.capital_per_slot)}</b></div>
               <div class="dv-link"><span>Máximo por investidor</span><b>${d.max_per_investor} slots</b></div>
             </div>
+            <div class="gantt-wrap">
+              <div class="card-head"><h2>Documentos</h2><label class="text-btn dv-up">Acrescentar<input type="file" id="dv-file" accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.png,.jpg,.jpeg" hidden></label></div>
+              <div id="dv-docs"><div class="gantt-empty">…</div></div>
+            </div>
           </div>
         </div>`;
+      renderDevDocs(d.id);
       // QR do formulário
       let svg = '';
       qrSvg(url).then(s => { svg = s.replace('aria-label="Código QR com o contacto"', 'aria-label="Código QR do formulário de inscrição"'); const el = document.getElementById('dv-qr'); if (el) el.innerHTML = svg; }).catch(() => {});
@@ -29761,6 +29771,63 @@ Grant-CsApplicationAccessPolicy -PolicyName "NOVA-Compass" -Global</pre>
           showToast(`${s.name}: ${DEV_ST[v]}`); renderDevProject(d.id);
         } catch (err) { sel.value = s.status; showToast('Não foi possível guardar', { type: 'error' }); }
       }));
+    }
+
+    // Documentos do projeto (pacto, estrutura jurídica, dossiê…): guardados na base de dados (dev_documents), só a equipa vê.
+    const mockDevDocs = [];
+    const DEV_DOC_MAX = 8 * 1024 * 1024;
+    const bytesToHex = buf => { const b = new Uint8Array(buf); let h = '\\x'; for (let i = 0; i < b.length; i++) h += b[i].toString(16).padStart(2, '0'); return h; };
+    const hexToBytes = hex => { const h = String(hex || '').replace(/^\\x/, ''); const b = new Uint8Array(h.length / 2); for (let i = 0; i < b.length; i++) b[i] = parseInt(h.substr(i * 2, 2), 16); return b; };
+    const fmtSize = n => n >= 1048576 ? (n / 1048576).toFixed(1).replace('.', ',') + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
+    async function renderDevDocs(devId) {
+      const box = document.getElementById('dv-docs');
+      if (!box) return;
+      let docs;
+      try {
+        if (devMode) docs = mockDevDocs.filter(x => x.dev_project_id === devId);
+        else { const r = await supabase.from('dev_documents').select('id, name, content_type, size, created_at').eq('dev_project_id', devId).order('created_at', { ascending: false }); if (r.error) throw r.error; docs = r.data || []; }
+      } catch (err) {
+        box.innerHTML = /dev_documents/.test(err.message || '') || err.code === '42P01' ? '<div class="gantt-empty">Para guardar documentos, corre development_docs.sql no Supabase.</div>' : `<div class="gantt-empty">Não foi possível carregar: ${escapeHtml(err.message)}</div>`;
+        return;
+      }
+      const when = ts => ts ? new Date(ts).toLocaleDateString('pt-PT', { day: '2-digit', month: 'short', year: 'numeric' }) : '';
+      box.innerHTML = docs.length ? docs.map(x => `
+        <div class="dv-link dv-doc"><button type="button" class="text-btn" data-doc="${escapeHtml(x.id)}" title="Abrir">${escapeHtml(x.name)}</button>
+          <span>${escapeHtml(fmtSize(x.size || 0))} · ${escapeHtml(when(x.created_at))} <button type="button" class="text-btn danger" data-doc-del="${escapeHtml(x.id)}" aria-label="Apagar ${escapeHtml(x.name)}">Apagar</button></span></div>`).join('')
+        : '<div class="gantt-empty">Ainda sem documentos. Acrescenta o pacto, a estrutura jurídica ou o dossiê do sócio.</div>';
+      box.querySelectorAll('[data-doc]').forEach(b => b.addEventListener('click', async () => {
+        const w = window.open('', '_blank');
+        try {
+          let row;
+          if (devMode) row = mockDevDocs.find(x => x.id === b.dataset.doc);
+          else { const r = await supabase.from('dev_documents').select('name, content_type, data').eq('id', b.dataset.doc).single(); if (r.error) throw r.error; row = r.data; }
+          const url = URL.createObjectURL(new Blob([hexToBytes(row.data)], { type: row.content_type || 'application/octet-stream' }));
+          if (w) w.location.href = url; else { const a = document.createElement('a'); a.href = url; a.download = row.name; a.click(); }
+          setTimeout(() => URL.revokeObjectURL(url), 60000);
+        } catch (err) { if (w) w.close(); showToast('Não foi possível abrir o documento', { type: 'error' }); }
+      }));
+      box.querySelectorAll('[data-doc-del]').forEach(b => b.addEventListener('click', async () => {
+        const x = docs.find(y => y.id === b.dataset.docDel);
+        if (!x || !confirm(`Apagar "${x.name}"? Não dá para desfazer.`)) return;
+        try { await dbDelete('dev_documents', x.id, mockDevDocs); showToast('Documento apagado'); renderDevDocs(devId); }
+        catch (err) { showToast('Não foi possível apagar', { type: 'error' }); }
+      }));
+      const input = document.getElementById('dv-file');
+      if (input && !input.__wired) {
+        input.__wired = true;
+        input.addEventListener('change', async () => {
+          const file = input.files?.[0]; input.value = '';
+          if (!file) return;
+          if (file.size > DEV_DOC_MAX) return showToast('O ficheiro passa dos 8 MB. Comprime-o e tenta outra vez.', { type: 'error' });
+          try {
+            const me = await getCurrentMember();
+            const row = { dev_project_id: devId, name: file.name, content_type: file.type || 'application/octet-stream', size: file.size, data: bytesToHex(await file.arrayBuffer()), created_by: me?.id || null };
+            if (devMode) mockDevDocs.push({ id: 'dd-' + Date.now(), created_at: new Date().toISOString(), ...row });
+            else { const r = await supabase.from('dev_documents').insert(row); if (r.error) throw r.error; }
+            showToast('Documento guardado'); renderDevDocs(devId);
+          } catch (err) { showToast('Não foi possível guardar: ' + (err.message || ''), { type: 'error' }); }
+        });
+      }
     }
 
     // ================= CARTÃO DIGITAL (Brandbook): QR com o contacto (vCard) =================
