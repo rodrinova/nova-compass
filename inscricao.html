@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="pt-PT">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Inscrição · NOVA Associates</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+  /* Página pública de inscrição de investidores (Development). Sem conta.
+     Só fala com a base de dados através de dev_signup_form / dev_signup_submit, com o slug (p) do projeto.
+     ?p=exemplo mostra a página sem guardar nada. */
+  :root {
+    --bg: #F7F7F5; --surface: #FFFFFF; --border: #E4E3DE; --border-strong: #D3D1CA;
+    --text: #1B1A19; --text-2: #6B6660; --accent: #714D79; --on-accent: #FFFFFF;
+    --accent-soft: rgba(113, 77, 121, 0.09); --focus: 0 0 0 3px rgba(113, 77, 121, 0.25);
+    --danger: #C4453D; --ok: #2F7D5B;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #111113; --surface: #18181B; --border: #27272C; --border-strong: #36363C;
+      --text: #ECECEE; --text-2: #A0A0A8; --accent: #B797BE; --on-accent: #16121A;
+      --accent-soft: rgba(183, 151, 190, 0.13); --focus: 0 0 0 3px rgba(183, 151, 190, 0.3);
+      --danger: #E07A72; --ok: #6CC79E;
+    }
+    .logo-light { display: none; }
+    .logo-dark { display: block !important; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; -webkit-font-smoothing: antialiased; }
+  main { max-width: 520px; margin: 0 auto; padding: max(28px, env(safe-area-inset-top)) 16px 48px; }
+  .logo { height: 24px; margin: 4px 0 36px; }
+  .logo-dark { display: none; }
+  .eyebrow { font-size: 12px; letter-spacing: .14em; text-transform: uppercase; color: var(--text-2); margin: 0 0 6px; }
+  h1 { font-size: 30px; line-height: 1.12; margin: 0 0 6px; font-weight: 650; letter-spacing: -0.02em; }
+  .sub { margin: 0 0 32px; color: var(--text-2); }
+  .avail { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; color: var(--text-2); margin-bottom: 28px; }
+  .avail i { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
+  .avail.full i { background: var(--accent); }
+  .q { font-weight: 600; margin: 0 0 10px; }
+  .seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 14px; }
+  .seg button { min-height: 64px; border: 1px solid var(--border-strong); background: var(--surface); color: var(--text); border-radius: 12px; font: inherit; font-size: 22px; font-weight: 600; cursor: pointer; transition: border-color .15s, box-shadow .15s, transform .1s; }
+  .seg button small { display: block; font-size: 12px; font-weight: 500; color: var(--text-2); margin-top: 2px; }
+  .seg button:active { transform: scale(.98); }
+  .seg button[aria-checked="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+  .seg button:focus-visible { outline: none; box-shadow: var(--focus); }
+  .sum { border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); padding: 14px 0; margin: 0 0 32px; font-size: 15px; }
+  .sum div { display: flex; justify-content: space-between; gap: 12px; padding: 3px 0; }
+  .sum span:first-child { color: var(--text-2); }
+  .sum b { font-variant-numeric: tabular-nums; font-weight: 600; }
+  .note { font-size: 13px; color: var(--text-2); margin: -22px 0 32px; }
+  .field { margin-bottom: 14px; }
+  .field label { display: block; font-size: 14px; font-weight: 600; margin-bottom: 6px; }
+  .field input { width: 100%; min-height: 50px; border: 1px solid var(--border-strong); border-radius: 10px; padding: 0 14px; font: inherit; font-size: 16px; color: var(--text); background: var(--surface); }
+  .field input:focus { outline: none; box-shadow: var(--focus); border-color: var(--accent); }
+  .field input[aria-invalid="true"] { border-color: var(--danger); }
+  .consent { display: flex; gap: 12px; align-items: flex-start; font-size: 14px; color: var(--text-2); margin: 22px 0 6px; cursor: pointer; }
+  .consent input { width: 20px; height: 20px; margin: 1px 0 0; accent-color: var(--accent); flex: none; }
+  .btn { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 52px; border: 0; border-radius: 10px; background: var(--accent); color: var(--on-accent); font: inherit; font-size: 16px; font-weight: 600; cursor: pointer; margin-top: 22px; transition: opacity .15s, transform .1s; }
+  .btn:active { transform: scale(.99); }
+  .btn:disabled { opacity: .5; cursor: default; }
+  .err { color: var(--danger); font-size: 14px; margin-top: 10px; }
+  .done { padding-top: 8px; animation: in .3s ease; }
+  .mark { width: 56px; height: 56px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); display: inline-flex; align-items: center; justify-content: center; margin-bottom: 20px; animation: pop .35s ease; }
+  .ref { display: inline-block; font: 600 22px/1 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .12em; padding: 12px 16px; border: 1px dashed var(--border-strong); border-radius: 10px; margin: 6px 0 26px; }
+  ol.next { margin: 0; padding: 0; list-style: none; counter-reset: n; }
+  ol.next li { counter-increment: n; position: relative; padding: 0 0 16px 38px; color: var(--text-2); }
+  ol.next li::before { content: counter(n); position: absolute; left: 0; top: 0; width: 24px; height: 24px; border-radius: 50%; border: 1px solid var(--border-strong); font-size: 13px; font-weight: 600; color: var(--text); display: flex; align-items: center; justify-content: center; }
+  ol.next li b { color: var(--text); font-weight: 600; }
+  .foot { font-size: 12px; color: var(--text-2); margin-top: 36px; }
+  .demo { font-size: 13px; color: var(--text-2); background: var(--accent-soft); border-radius: 8px; padding: 8px 12px; margin-bottom: 24px; }
+  @keyframes in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+  @keyframes pop { from { transform: scale(.6); opacity: 0; } to { transform: none; opacity: 1; } }
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<main>
+  <img class="logo logo-light" src="assets/nova-logo-plum-cropped.png" alt="NOVA Associates">
+  <img class="logo logo-dark" src="assets/nova-logo-white-cropped.png" alt="NOVA Associates">
+  <div id="view" aria-live="polite"><p class="sub">…</p></div>
+</main>
+<script>
+(() => {
+  const SUPABASE_URL = 'https://syatogsavmrcgjcuydtu.supabase.co';
+  const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InN5YXRvZ3Nhdm1yY2dqY3V5ZHR1Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzUxMzc0NzEsImV4cCI6MjA5MDcxMzQ3MX0.Pcu3vfXKtbdqFWV0gv2b9ReHpwMErj40hbw_PgkFVBM';
+  const slug = (new URLSearchParams(location.search).get('p') || '').trim().toLowerCase();
+  const demo = slug === 'exemplo';
+  const view = document.getElementById('view');
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const eur = n => n == null ? '—' : Math.round(Number(n)).toLocaleString('pt-PT') + ' €';
+  const check = '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+  const ERR = {
+    closed: 'As inscrições para este projeto estão fechadas.', consent: 'Falta aceitar o tratamento dos dados.',
+    slots: 'Escolha entre 1 e 3 slots.', name: 'Indique o seu nome.', email: 'Verifique o e-mail.', phone: 'Verifique o telemóvel.',
+    dup: 'Já recebemos inscrições suficientes com este e-mail. Vamos ligar-lhe.', net: 'Não foi possível enviar. Tente outra vez, por favor.'
+  };
+  const msg = text => { view.innerHTML = `<p class="sub">${text}</p>`; };
+
+  if (!slug) { msg('Este link não é válido.'); return; }
+  const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { persistSession: false } });
+  const rpc = async (fn, args) => { const { data, error } = await sb.rpc(fn, args); if (error) throw error; return data; };
+
+  function renderForm(f) {
+    const max = Math.max(1, Math.min(3, f.max || 3));
+    let slots = 1;
+    const full = f.slots_free <= 0;
+    view.innerHTML = `
+      ${demo ? '<div class="demo">Exemplo: nada do que preencher é guardado.</div>' : ''}
+      <p class="eyebrow">Inscrição de investidor</p>
+      <h1>${esc(f.name)}</h1>
+      <p class="sub">${esc(f.location || '')}</p>
+      <div class="avail${full ? ' full' : ''}"><i></i><span>${full ? 'Slots esgotados. A inscrição entra em lista de espera.' : `${f.slots_free} de ${f.slots_total} slots disponíveis`}</span></div>
+      <p class="q" id="q-slots">Quantos slots?</p>
+      <div class="seg" role="radiogroup" aria-labelledby="q-slots">
+        ${Array.from({ length: max }, (_, i) => `<button type="button" role="radio" data-n="${i + 1}" aria-checked="${i === 0}" tabindex="${i === 0 ? 0 : -1}">${i + 1}<small>${i === 0 ? 'slot' : 'slots'}</small></button>`).join('')}
+      </div>
+      <div class="sum">
+        <div><span>Buy-in, na assinatura do pacto</span><b id="s-buy"></b></div>
+        <div><span>Capital total ao longo da obra</span><b id="s-cap"></b></div>
+      </div>
+      <p class="note">Nada a pagar agora. O capital é chamado por fases, sempre antes de cada etapa.</p>
+      <form id="form" novalidate>
+        <div class="field"><label for="f-name">Nome</label><input id="f-name" autocomplete="name" required maxlength="120"></div>
+        <div class="field"><label for="f-email">E-mail</label><input id="f-email" type="email" autocomplete="email" inputmode="email" required maxlength="160"></div>
+        <div class="field"><label for="f-phone">Telemóvel</label><input id="f-phone" type="tel" autocomplete="tel" inputmode="tel" required maxlength="40"></div>
+        <label class="consent"><input type="checkbox" id="f-consent"><span>Aceito que a NOVA Associates e a Home Tailors usem estes dados apenas para me contactarem sobre este investimento. Posso pedir a qualquer momento que sejam apagados.</span></label>
+        <button class="btn" id="send" type="submit">${full ? 'Entrar na lista de espera' : 'Inscrever-me'}</button>
+        <div id="msg"></div>
+      </form>
+      <p class="foot">A inscrição não é um compromisso de investimento. O retorno preferencial não é garantido.</p>`;
+    const seg = [...view.querySelectorAll('.seg button')];
+    const paint = () => {
+      document.getElementById('s-buy').textContent = f.buy_in != null ? eur(f.buy_in * slots) : '—';
+      document.getElementById('s-cap').textContent = f.capital != null ? eur(f.capital * slots) : '—';
+    };
+    const pick = (n, focus) => {
+      slots = n;
+      seg.forEach(b => { const on = Number(b.dataset.n) === n; b.setAttribute('aria-checked', on); b.tabIndex = on ? 0 : -1; if (on && focus) b.focus(); });
+      paint();
+    };
+    seg.forEach(b => {
+      b.onclick = () => pick(Number(b.dataset.n));
+      b.onkeydown = e => { const d = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key]; if (d) { e.preventDefault(); pick(Math.max(1, Math.min(max, slots + d)), true); } };
+    });
+    paint();
+    const el = id => document.getElementById(id);
+    el('form').onsubmit = async e => {
+      e.preventDefault();
+      const name = el('f-name').value.trim(), email = el('f-email').value.trim(), phone = el('f-phone').value.trim(), consent = el('f-consent').checked;
+      const bad = { 'f-name': name.length < 2, 'f-email': !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email), 'f-phone': phone.replace(/\D/g, '').length < 9 };
+      Object.entries(bad).forEach(([id, b]) => el(id).setAttribute('aria-invalid', b));
+      const first = Object.keys(bad).find(k => bad[k]);
+      const say = t => { el('msg').innerHTML = `<div class="err">${t}</div>`; };
+      if (first) { el(first).focus(); return say(ERR[first.slice(2)]); }
+      if (!consent) return say(ERR.consent);
+      const btn = el('send'); btn.disabled = true; btn.textContent = 'A enviar…'; el('msg').innerHTML = '';
+      try {
+        const r = demo ? { ok: true, ref: 'A1B2C3', status: full ? 'lista_espera' : 'pedido' }
+          : await rpc('dev_signup_submit', { p_slug: slug, p_name: name, p_email: email, p_phone: phone, p_slots: slots, p_consent: true });
+        if (!r?.ok) { btn.disabled = false; btn.textContent = full ? 'Entrar na lista de espera' : 'Inscrever-me'; return say(ERR[r?.error] || ERR.net); }
+        renderDone(f, r, slots, name);
+      } catch {
+        btn.disabled = false; btn.textContent = full ? 'Entrar na lista de espera' : 'Inscrever-me'; say(ERR.net);
+      }
+    };
+  }
+
+  function renderDone(f, r, slots, name) {
+    const wait = r.status === 'lista_espera';
+    const first = esc(String(name).split(/\s+/)[0]);
+    view.innerHTML = `<div class="done">
+      <div class="mark">${check}</div>
+      <h1>${wait ? `Está na lista de espera, ${first}.` : `Obrigado, ${first}.`}</h1>
+      <p class="sub">${wait ? `Os slots de ${esc(f.name)} já estão ocupados. Se algum ficar livre, ligamos-lhe por ordem de inscrição.` : `Recebemos o seu pedido de ${slots} ${slots === 1 ? 'slot' : 'slots'} em ${esc(f.name)}.`}</p>
+      <p class="q">A sua referência</p>
+      <div class="ref">${esc(r.ref)}</div>
+      <p class="q">Próximos passos</p>
+      <ol class="next">
+        ${wait
+          ? '<li><b>Fica registado por ordem de chegada.</b> Não precisa de fazer mais nada.</li><li><b>Se abrir um slot,</b> a equipa liga-lhe para confirmar o interesse.</li>'
+          : '<li><b>A equipa liga-lhe nas próximas 48 horas</b> para confirmar o pedido e responder a dúvidas.</li><li><b>Recebe o pacto de sócios</b> e a documentação do projeto para ler com calma.</li><li><b>Na assinatura do pacto</b> paga o buy-in. Até lá, nada a pagar.</li>'}
+      </ol>
+      <p class="foot">Guarde a referência. Se precisar de nos contactar, indique-a.</p>
+    </div>`;
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  (async () => {
+    try {
+      const f = demo
+        ? { ok: true, name: 'Rua do Barreiro', location: 'Madalena, Vila Nova de Gaia', slots_total: 13, slots_free: 13, max: 3, buy_in: 75000, capital: 218000, open: true }
+        : await rpc('dev_signup_form', { p_slug: slug });
+      if (!f?.ok) return msg('Este link não é válido.');
+      document.title = `${f.name} · Inscrição · NOVA Associates`;
+      if (!f.open) return msg(`As inscrições para ${esc(f.name)} estão fechadas. Obrigado pelo interesse.`);
+      renderForm(f);
+    } catch { msg('Não foi possível abrir a página. Tente outra vez daqui a pouco.'); }
+  })();
+})();
+</script>
+</body>
+</html>
