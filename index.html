@@ -9,7 +9,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Compass">
 <!-- Versão da app = número do pull request que a publicou; aparece no aviso de atualização -->
-<meta name="app-version" content="244">
+<meta name="app-version" content="245">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <title>NOVA Compass</title>
 <!-- Ícone: o N ameixa com brilho no fundo preto (assets/brand/gerador/render-icons.js) -->
@@ -4769,6 +4769,9 @@
   .mqt-sub3 .ds { padding-left: calc(var(--sp-6) * 2); }
   .mqt-table tr.hl > td, .mqt-table tr.hl.fl > td { background-color: #fff3a3; color: #1d1d1b; }
   .mqt-table tr.hl > td .muted, .mqt-table tr.hl > td .tx { color: #3a3a36; }
+  .mqt-sub-dims { display: grid; gap: 6px; margin-bottom: 4px; }
+  .mqt-sub-dim { display: grid; grid-template-columns: auto 1fr minmax(90px, 140px); align-items: center; gap: 8px; min-height: 38px; font-size: 0.875rem; cursor: pointer; }
+  .mqt-sub-dim .form-input { margin: 0; }
   .mqt-hl-chk { display: flex; align-items: center; gap: 8px; margin: 10px 0 4px; font-size: 0.875rem; cursor: pointer; }
   .mqt-grp .kc { font-weight: var(--fw-semibold); }
   .mqt-sub .kn { font-weight: var(--fw-medium); }
@@ -30128,7 +30131,92 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
         Object.assign(e, { waste_pct: 0, derive_from: [], active: true, sort_order: 90000 + num, _custom: true, _at: c.at || '' });
         lib.elements.push(e); lib.elByCode[C] = e;
       });
+      // subtipos só deste projeto (specs.__subs): entram como variantes do elemento (marcadas _proj), depois das da biblioteca
+      Object.keys(lib.varsOf).forEach(k => { const l = lib.varsOf[k].filter(v => !v._proj); if (l.length) lib.varsOf[k] = l; else delete lib.varsOf[k]; });
+      Object.entries(cfg?.specs?.__subs || {}).forEach(([code, list]) => {
+        const C = String(code).toUpperCase(), el = lib.elByCode[C];
+        if (!el || !Array.isArray(list) || mqtIsDim(C)) return;
+        const arr = lib.varsOf[C] ||= [];
+        list.forEach((sb, i) => {
+          const L = String(sb?.l || '').toLowerCase(); if (!/^[a-z]$/.test(L) || arr.some(v => String(v.letter).toLowerCase() === L)) return;
+          arr.push({ id: 'proj:' + C + L, element_code: el.code, letter: L, label: mqtSubLabel(sb), text: sb.text || '', sort_order: 5000 + i, _proj: true, unit: sb.unit || null, dims: sb.dims || {} });
+        });
+        if (!arr.length) delete lib.varsOf[C];
+      });
       return lib;
+    }
+    // ---------- Subtipos só deste projeto (ILU 04a, ILU 04b…) ----------
+    // specs.__subs: { ILU04: [{ l: 'a', label, unit, dims: { c, l, a, p, d } (mm), text }] }. Quantidade: o Revit, se tiver o
+    // keynote do subtipo (prevalece, subtipo a subtipo); senão a que se escreve à mão (manual, como os outros).
+    const MQT_SUB_DIMS = [['c', 'Comprimento'], ['l', 'Largura'], ['a', 'Altura'], ['p', 'Profundidade'], ['d', 'Diâmetro']];
+    function mqtSubDimsTxt(d) {
+      d = d || {}; const n = k => Number(d[k]) > 0 ? fmtNum(Number(d[k])) : null, out = [];
+      if (n('c')) out.push(`comp. ${n('c')} mm`);
+      if (n('l') && n('a')) out.push(`${n('l')} × ${n('a')} mm`); else { if (n('l')) out.push(`larg. ${n('l')} mm`); if (n('a')) out.push(`alt. ${n('a')} mm`); }
+      if (n('p')) out.push(`prof. ${n('p')} mm`);
+      if (n('d')) out.push(`Ø ${n('d')} mm`);
+      return out.join(' · ');
+    }
+    const mqtSubLabel = sb => [String(sb?.label || '').replace(/\|/g, '/').trim(), mqtSubDimsTxt(sb?.dims)].filter(Boolean).join(' — ');
+    const mqtSubBtnHtml = el => el && !mqtIsDim(el.code) && !el._ghost ? '<button type="button" class="secondary-btn" id="mqt-sub-new">+ Subtipo</button>' : '';
+    function mqtWireSubBtn(lib, cfg, mq, el) { document.getElementById('mqt-sub-new')?.addEventListener('click', () => openMqtSubModal(lib, cfg, mq, el.code)); }
+    function openMqtSubModal(lib, cfg, mq, code, letter = null) {
+      const C = String(code).toUpperCase(), el = lib.elByCode[C]; if (!el) return;
+      const list = (cfg.specs?.__subs?.[C] || []).map(x => ({ ...x }));
+      const ex = letter ? list.find(x => String(x.l).toLowerCase() === String(letter).toLowerCase()) || null : null;
+      const used = new Set((lib.varsOf[C] || []).map(v => String(v.letter).toLowerCase()));
+      const free = 'abcdefghijklmnopqrstuvwxyz'.split('').find(x => !used.has(x)) || '';
+      const L0 = ex ? String(ex.l).toLowerCase() : free;
+      const full0 = mqtFull(el.code, L0);
+      const man = cfg.manual?.[full0] || cfg.manual?.[full0.toUpperCase()] || cfg.manual?.[full0.toUpperCase().replace(/\s+/g, '')] || {};
+      const d = ex?.dims || {};
+      const units = [...new Set([...MQT_UNITS, el.unit, ex?.unit].filter(Boolean))];
+      openQuickModal(ex ? `Subtipo ${full0}` : `Novo subtipo de ${mqtCodeDisp(el.code)} · ${el.name}`, `
+        <div class="field-hint" style="margin-top:0">Só neste projeto: a biblioteca geral não muda. Se o Revit tiver o keynote do subtipo (ex.: ${escapeHtml(mqtFull(el.code, L0 || 'a'))}), conta o Revit; senão, a quantidade escrita aqui.</div>
+        <div class="mqt-qrow"><span>Letra</span><input type="text" id="sub-l" class="form-input" maxlength="1" value="${escapeHtml(L0)}"${ex ? ' disabled' : ''} style="max-width:80px;text-transform:lowercase"></div>
+        <label class="field-label" for="sub-name">Designação</label>
+        <input type="text" id="sub-name" class="form-input" placeholder="ex.: Calha magnética de 1,20 m" value="${escapeHtml(ex?.label || '')}">
+        <label class="field-label" for="sub-unit">Unidade</label>
+        <select id="sub-unit" class="form-input">${units.map(u => `<option value="${escapeHtml(u)}"${u === (ex?.unit || el.unit) ? ' selected' : ''}>${escapeHtml(u)}</option>`).join('')}</select>
+        <label class="field-label">Medidas (mm) · marca as que se aplicam</label>
+        <div class="mqt-sub-dims">${MQT_SUB_DIMS.map(([k, t]) => `<label class="mqt-sub-dim"><input type="checkbox" data-k="${k}"${Number(d[k]) > 0 ? ' checked' : ''}><span>${t}</span><input type="text" inputmode="decimal" class="form-input" data-v="${k}" value="${Number(d[k]) > 0 ? escapeHtml(String(d[k])) : ''}"${Number(d[k]) > 0 ? '' : ' hidden'} placeholder="mm"></label>`).join('')}</div>
+        <label class="field-label" for="sub-text">Descritivo do subtipo (opcional)</label>
+        <textarea id="sub-text" class="form-input" rows="3" placeholder="Só o que distingue este subtipo; o descritivo geral fica no artigo.">${escapeHtml(ex?.text || '')}</textarea>
+        <label class="field-label">Quantidade à mão (<span id="sub-unit-lb">${escapeHtml(ex?.unit || el.unit)}</span>)</label>
+        ${mq.cols.map(b => `<div class="mqt-qrow"><span>${escapeHtml(mqtMulti(mq) ? mqtBlockLabel(b) : 'Quantidade')}</span><input type="text" inputmode="decimal" class="form-input sub-q" data-b="${escapeHtml(b)}" value="${man[b] != null ? escapeHtml(String(man[b]).replace('.', ',')) : ''}" placeholder="vazio = a considerar"></div>`).join('')}
+        <div id="sub-msg" class="form-msg"></div>
+        <div class="mqt-modal-acts">${ex ? '<button type="button" class="secondary-btn danger-text" id="sub-del">Apagar o subtipo</button>' : '<span></span>'}<button type="button" class="primary-btn" id="sub-save">${ex ? 'Guardar' : 'Criar subtipo'}</button></div>`);
+      document.querySelectorAll('.mqt-sub-dim input[type=checkbox]').forEach(cb => cb.addEventListener('change', () => { const i = document.querySelector(`.mqt-sub-dim input[data-v="${cb.dataset.k}"]`); i.hidden = !cb.checked; if (cb.checked) i.focus(); }));
+      document.getElementById('sub-unit').addEventListener('change', e => { document.getElementById('sub-unit-lb').textContent = e.target.value; });
+      (ex ? document.getElementById('sub-name') : document.getElementById('sub-name')).focus();
+      const keysOf = L => { const f = mqtFull(el.code, L); return [f, f.toUpperCase(), f.toUpperCase().replace(/\s+/g, '')]; };
+      document.getElementById('sub-save').addEventListener('click', async () => {
+        const L = (ex ? L0 : document.getElementById('sub-l').value.trim().toLowerCase());
+        const name = document.getElementById('sub-name').value.trim();
+        if (!/^[a-z]$/.test(L)) return formError('sub-msg', 'A letra tem de ser uma só, de a a z.');
+        if (!ex && used.has(L)) return formError('sub-msg', `${mqtFull(el.code, L)} já existe. Escolhe outra letra.`);
+        if (!name) return formError('sub-msg', 'Escreve a designação do subtipo.');
+        const dims = {}; document.querySelectorAll('.mqt-sub-dim input[type=checkbox]:checked').forEach(cb => { const v = numOrNull(document.querySelector(`.mqt-sub-dim input[data-v="${cb.dataset.k}"]`).value.replace(/\s/g, '')); if (v > 0) dims[cb.dataset.k] = v; });
+        const sb = { l: L, label: name, unit: document.getElementById('sub-unit').value, dims, text: document.getElementById('sub-text').value.trim() };
+        if (sb.unit === el.unit) delete sb.unit;
+        const specs = JSON.parse(JSON.stringify(cfg.specs || {})), subs = specs.__subs ||= {};
+        const nl = (subs[C] || []).filter(x => String(x.l).toLowerCase() !== L); nl.push(sb);
+        subs[C] = nl.sort((a, b) => String(a.l).localeCompare(String(b.l)));
+        const manual = JSON.parse(JSON.stringify(cfg.manual || {}));
+        const q = {}; document.querySelectorAll('.sub-q').forEach(i => { const v = numOrNull(i.value.replace(/\s/g, '')); if (v) q[i.dataset.b] = v; });
+        keysOf(L).forEach(k => delete manual[k]);
+        manual[mqtFull(el.code, L)] = q;   // vazio = a considerar (ou o Revit, se o medir)
+        try { await mqtSaveCfg(mqtProjectId, { specs, manual }); closeQuickModal(); showToast(ex ? 'Subtipo guardado' : `Subtipo ${mqtFull(el.code, L)} criado`); renderMqt(); }
+        catch (e) { formError('sub-msg', 'Não foi possível guardar: ' + e.message); }
+      });
+      document.getElementById('sub-del')?.addEventListener('click', async () => {
+        if (!confirm(`Apagar o subtipo ${full0} deste MQT?`)) return;
+        const specs = JSON.parse(JSON.stringify(cfg.specs || {})), subs = specs.__subs ||= {};
+        subs[C] = (subs[C] || []).filter(x => String(x.l).toLowerCase() !== L0); if (!subs[C].length) delete subs[C]; if (!Object.keys(subs).length) delete specs.__subs;
+        const manual = JSON.parse(JSON.stringify(cfg.manual || {})); keysOf(L0).forEach(k => delete manual[k]);
+        try { await mqtSaveCfg(mqtProjectId, { specs, manual }); closeQuickModal(); showToast(`Subtipo ${full0} apagado`); renderMqt(); }
+        catch (e) { formError('sub-msg', e.message); }
+      });
     }
     // ---------- Artigo novo, só deste projeto (qualquer keynote: TS 01, LL 01…) ----------
     // Fica em mqt_project.custom: { TS01: { name, text, unit, chapter, at } }; as quantidades em manual (como os da biblioteca).
@@ -30172,8 +30260,9 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
         </div></div>
         <div id="nw-revit" class="field-hint"></div>
         <div id="nw-msg" class="form-msg"></div>
-        ${ex ? mqtHlHtml(code0) : ''}<div class="mqt-modal-acts">${ex ? '<button type="button" class="secondary-btn danger-text" id="nw-del">Apagar o artigo</button>' : ''}<button type="button" class="primary-btn" id="nw-save">${ex ? 'Guardar' : 'Acrescentar'}</button></div>`);
+        ${ex ? mqtHlHtml(code0) : ''}<div class="mqt-modal-acts">${ex ? '<button type="button" class="secondary-btn danger-text" id="nw-del">Apagar o artigo</button>' : ''}${ex && !mqtIsDim(code0) ? mqtSubBtnHtml(lib.elByCode[code0.toUpperCase()]) : ''}<button type="button" class="primary-btn" id="nw-save">${ex ? 'Guardar' : 'Acrescentar'}</button></div>`);
       mqtWireHl(cfg);
+      if (ex && lib.elByCode[code0.toUpperCase()]) mqtWireSubBtn(lib, cfg, mq, lib.elByCode[code0.toUpperCase()]);
       const $ = id => document.getElementById(id);
       let chTouched = !!ex?.chapter;
       $('nw-ch').addEventListener('change', () => { chTouched = true; paint(); });
@@ -31209,7 +31298,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
           const NK = c.ch.code !== a.el.chapter_code ? `${EL}@${c.ch.code}` : EL;
           const artNum = num.art[NK] ??= `${chNum}.${nextIn(num.art, chNum)}`;
           const dr = drafted(a.el) ? 1 : 0;
-          const item = (r, lvl, n) => ({ dr, ownNm: (lvl === 1 ? names[EL] : names[r.it.key]) ? 1 : 0, fl: r.it.flag || '', res: r.it.reserved && !r.q ? 1 : 0, t: 'item', lvl, key: r.it.key, ch: c.ch.code, code: a.el.code, nm: (lvl === 1 ? names[EL] || a.el.name : names[r.it.key] || r.it.variant?.label) || '', full: r.it.full, typeKey: r.it.typeKey || '', num: n, text: r.text, unit: r.it.el.unit, q: Math.round(r.q * 100) / 100, own: !!r.own, src: src(r.it), miss: r.missing.length ? 1 : 0 });
+          const item = (r, lvl, n) => ({ dr, ownNm: (lvl === 1 ? names[EL] : names[r.it.key]) ? 1 : 0, fl: r.it.flag || '', res: r.it.reserved && !r.q ? 1 : 0, t: 'item', lvl, key: r.it.key, ch: c.ch.code, code: a.el.code, nm: (lvl === 1 ? names[EL] || a.el.name : names[r.it.key] || r.it.variant?.label) || '', full: r.it.full, typeKey: r.it.typeKey || '', num: n, text: r.text, unit: r.it.variant?.unit || r.it.el.unit, q: Math.round(r.q * 100) / 100, own: !!r.own, src: src(r.it), miss: r.missing.length ? 1 : 0 });
           if (a.subs) {
             lines.push({ dr, ownNm: names[EL] ? 1 : 0, fl: a.el._ghost ? 'unk' : '', t: 'art', key: EL, ch: c.ch.code, code: a.el.code, nm: names[EL] || a.el.name || '', num: artNum, text: a.text, own: !!a.own, miss: a.missing.length ? 1 : 0 });
             // subartigos agrupados (painéis de fachada: tipo de painel → medidas): o grupo é 16.1.1 e as medidas 16.1.1.1…
@@ -31332,7 +31421,9 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
       Object.entries(byKey).forEach(([full, rs]) => {
         const { code, letter } = keyInfo[full];
         const el = lib.elByCode[code];
-        const field = mqtElementField(el, rs);
+        // subtipo do projeto com outra unidade: mede pelo campo dessa unidade
+        const pv = letter && (lib.varsOf[code] || []).find(v => v._proj && v.unit && v.unit !== el.unit && String(v.letter).toUpperCase() === letter);
+        const field = pv ? (MQT_UNIT_FIELD[pv.unit] && rs.some(r => r[MQT_UNIT_FIELD[pv.unit]] != null) ? MQT_UNIT_FIELD[pv.unit] : null) : mqtElementField(el, rs);
         if (!field) { issues.noField[full] = { k: full, need: MQT_SOURCES.find(s => s[0] === el.qty_source)?.[1] || el.unit }; noQty(el, letter); return; }
         let got = 0;
         rs.forEach(r => {
@@ -31392,17 +31483,20 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
       });
       // o Revit prevalece: um artigo que o modelo já mede não soma as quantidades postas à mão (nem os subartigos à mão
       // dos armários/vãos) — ficam de fora e aparecem nos avisos, para se ver a diferença
-      const modelQ = {};
-      Object.values(items).forEach(i => { if (i.source !== 'model') return; const s = Object.values(i.qb).reduce((t, q) => t + (Number(q) || 0), 0); if (s > 0) modelQ[i.code.toUpperCase()] = (modelQ[i.code.toUpperCase()] || 0) + s; });
+      const modelQ = {}, modelQF = {};
+      Object.values(items).forEach(i => { if (i.source !== 'model') return; const s = Object.values(i.qb).reduce((t, q) => t + (Number(q) || 0), 0); if (s > 0) { modelQ[i.code.toUpperCase()] = (modelQ[i.code.toUpperCase()] || 0) + s; modelQF[i.full.toUpperCase()] = (modelQF[i.full.toUpperCase()] || 0) + s; } });
       issues.overlap = {};
-      const overlap = (code, q) => { const C = code.toUpperCase(); const o = issues.overlap[C] ||= { k: code, revit: modelQ[C], hand: 0 }; o.hand += q; };
+      const overlap = (code, q) => { const C = code.toUpperCase(); const o = issues.overlap[C] ||= { k: code, revit: modelQ[C] ?? modelQF[C], hand: 0 }; o.hand += q; };
       // à mão
       Object.entries(manual).forEach(([full, qb]) => {
         const pk = mqtParseKey(full); const el = pk && lib.elByCode[pk.code];
         if (!el || !qb) return;
         const qs = Object.entries(qb).filter(([, q]) => Number(q) > 0);
         // sem quantidade: fica no MQT "a considerar" (reserva o keynote) — mas só enquanto o modelo não o medir
-        if (modelQ[el.code.toUpperCase()]) { if (qs.length) overlap(el.code, qs.reduce((t, [, q]) => t + Number(q), 0)); return; }
+        // (subtipo só do projeto: conta o que o modelo mede desse subtipo, não do código inteiro)
+        const projSub = pk.letter && (lib.varsOf[el.code.toUpperCase()] || []).some(v => v._proj && String(v.letter).toUpperCase() === pk.letter);
+        const mQ = projSub ? modelQF[mqtFull(el.code, pk.letter).toUpperCase()] : modelQ[el.code.toUpperCase()];
+        if (mQ) { if (qs.length) overlap(projSub ? mqtFull(el.code, pk.letter) : el.code, qs.reduce((t, [, q]) => t + Number(q), 0)); return; }
         if (!qs.length) { const it = items[(mqtFull(el.code, pk.letter)).toUpperCase()] || add(el, pk.letter, '', '', 0, 'manual', ''); it.reserved = true; it.byHand = true; return; }
         qs.forEach(([b, q]) => { add(el, pk.letter, '', b, Number(q), 'manual', '').byHand = true; if (b) blocksSet.add(b); });
       });
@@ -32291,7 +32385,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
           <td colspan="4"><input class="g-in g-chname" data-f="name" value="${escapeHtml(ch.name)}" aria-label="Capítulo"></td>
           <td class="g-act">${els.length ? '' : `<button type="button" class="g-del" data-del aria-label="Apagar capítulo" title="Apagar capítulo">×</button>`}</td></tr>`);
         els.forEach(e => {
-          const vs = lib.varsOf[e.code.toUpperCase()] || [];
+          const vs = (lib.varsOf[e.code.toUpperCase()] || []).filter(x => !x._proj);
           const draft = e.text_draft || vs.some(v => v.text_draft);
           rows.push(`<tr class="g-el${e.active === false ? ' off' : ''}${draft ? ' g-draft' : ''}" data-kind="el" data-id="${escapeHtml(e.id)}" data-ch="${escapeHtml(ch.code)}" data-fc="${escapeHtml(ch.code)}" data-s="${escapeHtml([e.code, mqtCodeDisp(e.code), e.name, e.text, vs.map(v => mqtFull(e.code, v.letter) + ' ' + v.label).join(' ')].join(' '))}">
             <td><span class="g-kc">${vs.length ? mqtFoldBtn('e:' + e.code.toUpperCase(), 'os subtipos de ' + mqtCodeDisp(e.code)) : '<span class="mqt-fold-sp"></span>'}<button type="button" class="mqt-grip" aria-label="Mover ${escapeHtml(mqtCodeDisp(e.code))} (↑ ↓)" title="Arrastar (também para outro capítulo): renumera os keynotes, em todos os projetos">${MQT_GRIP}</button><input class="g-in g-code" data-f="code" value="${escapeHtml(mqtCodeDisp(e.code))}" aria-label="Keynote"></span></td>
@@ -32358,7 +32452,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
         await persistOrder('mqt_elements', list, MOCK_MQT.elements);
       };
       placeVar = async (e, v) => {
-        const list = (lib.varsOf[e.code.toUpperCase()] || []).filter(x => x !== v).sort((a, b) => (a.sort_order - b.sort_order) || mqtKeyCmp(a.letter, b.letter));
+        const list = (lib.varsOf[e.code.toUpperCase()] || []).filter(x => !x._proj).filter(x => x !== v).sort((a, b) => (a.sort_order - b.sort_order) || mqtKeyCmp(a.letter, b.letter));
         const i = list.findIndex(x => mqtKeyCmp(x.letter, v.letter) > 0); list.splice(i < 0 ? list.length : i, 0, v);
         await persistOrder('mqt_variants', list, MOCK_MQT.variants);
       };
@@ -32620,7 +32714,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
         try {
           if (kind === 'var') { const v = varById(tr.dataset.id); await dbDelete('mqt_variants', v.id, MOCK_MQT.variants); showToast(`${mqtFull(v.element_code, v.letter)} apagado`); }
           else if (kind === 'el') {
-            const e = elById(tr.dataset.id), n = (lib.varsOf[e.code.toUpperCase()] || []).length;
+            const e = elById(tr.dataset.id), n = (lib.varsOf[e.code.toUpperCase()] || []).filter(x => !x._proj).length;
             if (!confirm(`Apagar ${mqtCodeDisp(e.code)} · ${e.name}${n ? ` e os seus ${n} subartigos` : ''}?`)) return;
             await dbDelete('mqt_elements', e.id, MOCK_MQT.elements);
             if (devMode) for (let i = MOCK_MQT.variants.length - 1; i >= 0; i--) if (MOCK_MQT.variants[i].element_code === e.code) MOCK_MQT.variants.splice(i, 1);
@@ -32833,9 +32927,10 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
         ${mqtOwnTextHtml(own ? mqtFillFields(own, sp, []) : std, std, !!own)}
         ${fields.length ? `<label class="field-label">Completar o texto</label>${fields.map(f => `<input type="text" class="form-input mqt-spec-in" data-f="${escapeHtml(f)}" placeholder="${escapeHtml(f)}" value="${escapeHtml(sp[f] || '')}" style="margin-bottom:6px">`).join('')}` : ''}
         <div id="mqt-it-msg" class="form-msg"></div>
-        ${mqtHlHtml(EL)}<div class="mqt-modal-acts"><button type="button" class="secondary-btn danger-text" id="mqt-art-del">Tirar o artigo do MQT</button>${armBtn}<button type="button" class="primary-btn" id="mqt-it-save">Guardar</button></div>`);
+        ${mqtHlHtml(EL)}<div class="mqt-modal-acts"><button type="button" class="secondary-btn danger-text" id="mqt-art-del">Tirar o artigo do MQT</button>${armBtn}${mqtSubBtnHtml(el)}<button type="button" class="primary-btn" id="mqt-it-save">Guardar</button></div>`);
       mqtWireHl(cfg);
       document.getElementById('mqt-art-arm')?.addEventListener('click', () => openMqtArmModal(lib, cfg, mq, el.code));
+      mqtWireSubBtn(lib, cfg, mq, el);
       document.getElementById('mqt-art-del').addEventListener('click', async () => {
         const its = Object.values(mq.items).filter(x => x.el.code.toUpperCase() === EL);
         const n = its.length;
@@ -32875,6 +32970,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
     function openMqtItemModal(lib, cfg, mq, it, stats) {
       const el = it.el, code = el.code.toUpperCase();
       if (mqtIsDim(el.code)) return openMqtArmModal(lib, cfg, mq, el.code);
+      if (el._custom && it.variant?._proj) return openMqtSubModal(lib, cfg, mq, el.code, it.variant.letter);
       if (el._custom) return openMqtNewArtModal(lib, cfg, mq, el.code, el._ghost ? { unit: el.unit } : null);
       const isSub = mqtHasSubs(lib, el);
       const ownKey = isSub ? it.key : code;
@@ -32888,7 +32984,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
       const man = it.source === 'manual' ? (cfg.manual?.[it.full] || cfg.manual?.[it.full.toUpperCase()] || {}) : null;
       const derived = it.source === 'derived';
       // o original deste artigo/subartigo na biblioteca: o elemento ou a variante (um tipo do Revit sem variante não tem)
-      const libVar = isSub ? it.variant || null : null, libOk = !isSub || !!libVar;
+      const libVar = isSub && it.variant && !it.variant._proj ? it.variant : null, libOk = !isSub || !!libVar;
       const shown = hasOwn ? mqtFillFields(own, sp, []) : std;
       openQuickModal(`${it.full}${it.typeKey ? ' · ' + it.typeKey : ''} · ${it.el.name}`, `
         <div class="field-hint" style="margin-top:0">${escapeHtml(el.unit)} · ${mqtQ(it.qty)} ${it.source === 'model' ? '· vem do Revit' : it.source === 'derived' ? `· calculado a partir de ${escapeHtml((el.derive_from || []).join(', '))}` : '· à mão'}${st ? ` · referência ${escapeHtml(fmtEUR(st.med))} (${st.n} preço${st.n > 1 ? 's' : ''})` : ''}</div>
@@ -32899,7 +32995,9 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
         ${derived && vars.length ? `<label class="field-label" for="mqt-dv">Variante</label><select id="mqt-dv" class="form-input">${vars.map(v => `<option value="${escapeHtml(v.letter.toUpperCase())}"${v.letter.toUpperCase() === it.letter ? ' selected' : ''}>${escapeHtml(v.letter + ' · ' + v.label)}</option>`).join('')}<option value="off">Não entra neste projeto</option></select>` : derived ? `<label class="mqt-chk"><input type="checkbox" id="mqt-doff"> Não entra neste projeto</label>` : ''}
         ${man ? `<label class="field-label">Quantidade (${escapeHtml(el.unit)})</label>${mq.cols.map(b => `<div class="mqt-qrow"><span>${escapeHtml(mqtMulti(mq) ? mqtBlockLabel(b) : 'Quantidade')}</span><input type="text" inputmode="decimal" class="form-input mqt-man-in" data-b="${escapeHtml(b)}" value="${man[b] != null ? escapeHtml(String(man[b]).replace('.', ',')) : ''}"></div>`).join('')}` : ''}
         <div id="mqt-it-msg" class="form-msg"></div>
-        ${mqtHlHtml(code)}<div class="mqt-modal-acts"><button type="button" class="secondary-btn danger-text" id="mqt-it-del">Tirar do MQT</button><button type="button" class="primary-btn" id="mqt-it-save">Guardar</button></div>`);
+        ${mqtHlHtml(code)}<div class="mqt-modal-acts"><button type="button" class="secondary-btn danger-text" id="mqt-it-del">Tirar do MQT</button>${it.variant?._proj ? '<button type="button" class="secondary-btn" id="mqt-sub-edit">Editar o subtipo</button>' : mqtSubBtnHtml(el)}<button type="button" class="primary-btn" id="mqt-it-save">Guardar</button></div>`);
+      mqtWireSubBtn(lib, cfg, mq, el);
+      document.getElementById('mqt-sub-edit')?.addEventListener('click', () => openMqtSubModal(lib, cfg, mq, el.code, it.variant.letter));
       mqtWireHl(cfg);
       mqtWireNameReset(stdName);
       const scopeOf = mqtWireScope({ draft: libOk && mqtDrafted(lib, el) && !hasOwn && !cfg.names?.[ownKey], libOk, proj: { name: cfg.names?.[ownKey] || stdName, text: shown }, orig: libVar ? { name: libVar.label, text: libVar.text || '' } : { name: el.name, text: el.text || '' } });
@@ -33108,7 +33206,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
     function openMqtElementModal(lib, el, chCode) {
       const isNew = !el;
       const e = el || { code: '', chapter_code: chCode || lib.chapters[0]?.code, name: '', unit: 'm²', qty_source: 'area', text: '', revit_category: '', waste_pct: 0, split_by_type: false, derive_from: [], derive_field: 'area', derive_factor: 1, active: true };
-      const vs = isNew ? [] : (lib.varsOf[e.code.toUpperCase()] || []);
+      const vs = isNew ? [] : (lib.varsOf[e.code.toUpperCase()] || []).filter(x => !x._proj);
       openQuickModal(isNew ? 'Novo elemento' : `${mqtCodeDisp(e.code)} · ${e.name}`, `
         <div class="mqt-g2"><div><label class="field-label" for="mel-code">Keynote</label><input type="text" id="mel-code" class="form-input" maxlength="12" value="${escapeHtml(mqtCodeDisp(e.code))}" placeholder="PRD 05"></div>
         <div><label class="field-label" for="mel-ch">Capítulo</label><select id="mel-ch" class="form-input">${lib.chapters.map(c => `<option value="${escapeHtml(c.code)}"${c.code === e.chapter_code ? ' selected' : ''}>${escapeHtml(c.code + ' · ' + c.name)}</option>`).join('')}</select></div></div>
@@ -33148,7 +33246,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
           if (isNew) saved = await dbInsert('mqt_elements', { ...row, sort_order: lib.elements.length }, MOCK_MQT.elements);
           else { await dbUpdate('mqt_elements', e.id, row, MOCK_MQT.elements); saved = { ...e, ...row }; }
           // variantes: apaga as que saíram, grava as outras
-          const old = isNew ? [] : (lib.varsOf[e.code.toUpperCase()] || []);
+          const old = isNew ? [] : (lib.varsOf[e.code.toUpperCase()] || []).filter(x => !x._proj);
           const keep = new Set(vars.map(v => v.letter));
           for (const v of old) if (!keep.has(v.letter.toUpperCase())) await dbDelete('mqt_variants', v.id, MOCK_MQT.variants);
           for (const v of vars) {
