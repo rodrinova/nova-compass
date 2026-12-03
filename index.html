@@ -9,7 +9,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Compass">
 <!-- Versão da app = número do pull request que a publicou; aparece no aviso de atualização -->
-<meta name="app-version" content="248">
+<meta name="app-version" content="249">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <title>NOVA Compass</title>
 <!-- Ícone: o N ameixa com brilho no fundo preto (assets/brand/gerador/render-icons.js) -->
@@ -30386,7 +30386,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
         ph: 'Bancada da cozinha', txt: 'Fornecimento e montagem de bancada conforme desenho de pormenor, incluindo negativos, rodatampos, remates, todos os trabalhos e materiais necessários ao seu perfeito acabamento, de acordo com as especificações do fabricante e os desenhos de projeto.' },
       SES: { nome: 'Serralharia', um: 'elemento', novo: 'Nova serralharia', dims: [['l', 'Largura'], ['p', 'Profundidade'], ['a', 'Altura']], func: false, vars: true, opt: true, chRe: /serralh/i,
         ph: 'Armário técnico', txt: 'Fornecimento e montagem de serralharia conforme desenho de pormenor, incluindo fixações, ferragens, acabamento, todos os trabalhos e materiais necessários ao seu perfeito acabamento e funcionamento, de acordo com as especificações do fabricante e os desenhos de projeto.' },
-      VID: { nome: 'Espelho', um: 'espelho', novo: 'Novo espelho', dims: [['l', 'Largura'], ['a', 'Altura']], func: false, chRe: /vidro|espelho/i,
+      VID: { nome: 'Espelho', um: 'espelho', novo: 'Novo espelho', dims: [['l', 'Largura'], ['a', 'Altura']], func: false, vars: true, chRe: /vidro|espelho/i,
         ph: 'Espelho da I.S. 1', txt: 'Fornecimento e aplicação de espelho em vidro de 6 mm, c/ aresta biselada, incluindo estrutura de suporte e fixação, peças de remate, todos os trabalhos e materiais necessários ao seu perfeito acabamento, de acordo com as especificações do fabricante e os desenhos de projeto.' }
     };
     const MQT_FUNC = ['Fixo', 'De batente', 'Oscilobatente', 'De correr', 'Elevação e correr', 'Basculante', 'Pivotante', 'De fole', 'Guilhotina'];
@@ -30562,9 +30562,10 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
         </div></div>
         <div id="nw-revit" class="field-hint"></div>
         <div id="nw-msg" class="form-msg"></div>
-        ${ex ? mqtHlHtml(code0) : ''}<div class="mqt-modal-acts">${ex ? '<button type="button" class="secondary-btn danger-text" id="nw-del">Apagar o artigo</button>' : ''}${ex && !mqtIsDim(code0) ? mqtSubBtnHtml(lib.elByCode[code0.toUpperCase()]) : ''}<button type="button" class="primary-btn" id="nw-save">${ex ? 'Guardar' : 'Acrescentar'}</button></div>`);
+        ${ex ? mqtHlHtml(code0) : ''}<div class="mqt-modal-acts">${ex ? '<button type="button" class="secondary-btn danger-text" id="nw-del">Apagar o artigo</button>' : ''}<button type="button" class="secondary-btn" id="nw-sub" title="Guarda o artigo e cria o subtipo seguinte (a, b, c…)">+ Subtipo</button><button type="button" class="primary-btn" id="nw-save">${ex ? 'Guardar' : 'Acrescentar'}</button></div>`);
       mqtWireHl(cfg);
-      if (ex && lib.elByCode[code0.toUpperCase()]) mqtWireSubBtn(lib, cfg, mq, lib.elByCode[code0.toUpperCase()]);
+      let subAfter = false;
+      document.getElementById('nw-sub').addEventListener('click', () => { subAfter = true; document.getElementById('nw-save').click(); subAfter = false; });
       const $ = id => document.getElementById(id);
       let chTouched = !!ex?.chapter;
       $('nw-ch').addEventListener('change', () => { chTouched = true; paint(); });
@@ -30600,6 +30601,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
           }
         }
         if (D) st.code(pk.code);
+        $('nw-sub').hidden = !!D;
         $('nw-save').textContent = saveLbl;
         if (!pk || fam === 'ARM') return;
         const fch = mqtFamilyChapter(lib, cfg, pk.fam) || (D?.chRe && lib.chapters.find(c => D.chRe.test(c.name || ''))?.code) || null;
@@ -30623,6 +30625,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
         } catch (e) { formError('nw-msg', 'Não foi possível apagar: ' + e.message); }
       });
       $('nw-save').addEventListener('click', async () => {
+        const wantSub = subAfter;
         const pk = mqtNewCode($('nw-code').value);
         if (!pk) { formError('nw-msg', 'Escreve o keynote com letras e número, ex.: TS 01.'); return; }
         const C = pk.code.toUpperCase();
@@ -30663,7 +30666,9 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
           const patch = { custom: c2, manual, texts };
           if (optOff) { const arm_subs = { ...(cfg.arm_subs || {}) }; [code0, C].filter(Boolean).forEach(c => delete arm_subs[c.toUpperCase()]); patch.arm_subs = arm_subs; }
           await mqtSaveCfg(mqtProjectId, patch);
-          closeQuickModal(); showToast(ex ? 'Artigo guardado' : `${mqtCodeDisp(pk.code)} acrescentado`); renderMqt();
+          closeQuickModal(); showToast(ex ? 'Artigo guardado' : `${mqtCodeDisp(pk.code)} acrescentado`);
+          await renderMqt();
+          if (wantSub && mqtLast?.lib.elByCode[C]) openMqtSubModal(mqtLast.lib, mqtLast.cfg, mqtLast.mq, C);
         } catch (e) { formError('nw-msg', 'Não foi possível guardar: ' + e.message); }
       });
     }
@@ -32096,6 +32101,45 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
       box.__mqtIO = new IntersectionObserver(([en]) => top.classList.toggle('stuck', !en.isIntersecting && en.boundingClientRect.top < navH + 1), { rootMargin: `-${Math.round(navH)}px 0px 0px 0px`, threshold: 0 });
       box.__mqtIO.observe(sen);
     }
+
+    // Arrastar subtipos: as letras passam a seguir a ordem (a, b, c…). Só nos subtipos do projeto (+ Subtipo) e nos
+    // subtipos com dimensões (coluna Keynote); as variantes da biblioteca têm letra fixa (servem todos os projetos).
+    // Leva consigo quantidades à mão, descritivos e designações próprios. Devolve null (sem nada a mudar), false (cancelado)
+    // ou { patch, keys, changed }.
+    function mqtReletter(lib, cfg, mq, EL, keys) {
+      EL = String(EL).toUpperCase(); const el = lib.elByCode[EL]; if (!el) return null;
+      const its = keys.map(k => mq.items[k]).filter(Boolean);
+      const lettered = its.filter(it => it.letter);
+      if (!lettered.length) return null;
+      const subs = cfg.specs?.__subs?.[EL] || [], arm = cfg.arm_subs?.[EL] || [];
+      const isProj = it => subs.some(sb => String(sb.l).toUpperCase() === it.letter);
+      const armId = it => String(it.typeKey || '').startsWith('~') ? Number(String(it.typeKey).slice(1)) : null;
+      if (!lettered.every(it => isProj(it) || armId(it) != null)) return null;
+      const AB = 'abcdefghijklmnopqrstuvwxyz';
+      const newL = new Map(); lettered.forEach((it, i) => newL.set(it.key, AB[i] || it.letter.toLowerCase()));
+      const moved = lettered.filter(it => newL.get(it.key) !== it.letter.toLowerCase());
+      if (!moved.length) return null;
+      const fromRevit = moved.filter(it => it.source === 'model').map(it => it.full);
+      if (fromRevit.length && !confirm(`${fromRevit.join(', ')} vem do Revit. Ao mudar a letra deixa de ligar ao modelo até mudares o keynote no Revit. Continuar?`)) return false;
+      const keyOf = (it, L) => mqtFull(el.code, L).toUpperCase() + (it.typeKey ? '|' + it.typeKey : '');
+      const keyMap = new Map(lettered.map(it => [it.key, keyOf(it, newL.get(it.key))]));
+      const projMap = new Map(lettered.filter(isProj).map(it => [it.letter.toLowerCase(), newL.get(it.key)]));
+      const remapObj = o => { const out = {}; Object.entries(o || {}).forEach(([k, v]) => { const K = String(k).toUpperCase(), hit = [...keyMap.keys()].find(x => x === K); out[hit ? keyMap.get(hit) : k] = v; }); return out; };
+      const specs = JSON.parse(JSON.stringify(cfg.specs || {}));
+      // os subtipos do projeto: letra nova, pela ordem nova; os específicos de cada subtipo (specs da chave completa) vão com ele
+      if (subs.length) {
+        const ns = subs.map(sb => ({ ...sb, l: projMap.get(String(sb.l).toLowerCase()) || sb.l }));
+        specs.__subs = { ...(specs.__subs || {}), [EL]: ns.sort((a, b) => String(a.l).localeCompare(String(b.l))) };
+        const fs = {}; Object.keys(specs).forEach(k => { const pk = /^__/.test(k) ? null : mqtParseKey(k); if (pk && pk.code === EL && pk.letter && projMap.has(pk.letter.toLowerCase())) { fs[mqtFull(el.code, projMap.get(pk.letter.toLowerCase())).toUpperCase()] = specs[k]; delete specs[k]; } });
+        Object.assign(specs, fs);
+      }
+      const manual = {}; Object.entries(cfg.manual || {}).forEach(([k, v]) => { const pk = mqtParseKey(k); const nl = pk && pk.code === EL && pk.letter ? projMap.get(pk.letter.toLowerCase()) : null; manual[nl ? mqtFull(el.code, nl) : k] = v; });
+      const arm_subs = JSON.parse(JSON.stringify(cfg.arm_subs || {}));
+      if (arm.length) { const byId = new Map(lettered.filter(it => armId(it) != null).map(it => [armId(it), newL.get(it.key)])); arm_subs[EL] = arm.map(sb => byId.has(Number(sb.id)) ? { ...sb, v: byId.get(Number(sb.id)) } : sb); }
+      return { patch: { specs, manual, texts: remapObj(cfg.texts), names: remapObj(cfg.names), arm_subs }, keys: keys.map(k => keyMap.get(k) || k),
+        changed: moved.map(it => `${it.full} → ${mqtFull(el.code, newL.get(it.key))}`).join(', ') };
+    }
+    let mqtLast = null;
     async function renderMqtProject(box, lib, projects) {
       const project = projects.find(p => p.id === mqtProjectId);
       const { runs, cfg, revs } = await mqtLoadProject(mqtProjectId);
@@ -32103,6 +32147,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
       const latest = runs[0] || null;
       const rows = await mqtRunRows(latest);
       const mq = mqtCompute(lib, rows, cfg);
+      mqtLast = { lib, cfg, mq };
       if (mqtTab === 'check') mqtTab = 'mqt';   // a página «Não te esqueças» saiu: as lacunas são com o Gemini
       const pr = mqtTab === 'mqt' ? await mqtLoadPrices().catch(() => ({ quotes: [], prices: [], settings: { rate: 3, months: 60 } })) : null;
       const stats = pr ? mqtPriceStats(pr) : {};
@@ -32225,7 +32270,17 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
         rowDrag(mtb, { handle: '.mqt-grip', groupOf, siblingsOf, onDrop: async groups => {
           const ord = JSON.parse(JSON.stringify(cfg.ord || {})); ord.arts ||= {}; ord.subs ||= {};
           const first = groups[0][0];
-          if (first.dataset.lv === 's') ord.subs[first.dataset.el] = groups.map(g => g[0].dataset.k);
+          if (first.dataset.lv === 's') {
+            const keys = groups.map(g => g[0].dataset.k);
+            const rl = mqtReletter(lib, cfg, mq, first.dataset.el, keys);
+            if (rl === false) return renderMqt();
+            if (rl) {
+              rl.patch.ord = { ...ord, subs: { ...ord.subs, [first.dataset.el]: rl.keys } };
+              try { await mqtSaveCfg(mqtProjectId, rl.patch); if (rl.changed) showToast(`Letras atualizadas: ${rl.changed}`); renderMqt(); } catch (e) { showError('guardar a ordem', e); }
+              return;
+            }
+            ord.subs[first.dataset.el] = keys;
+          }
           else if (first.dataset.lv === 'c') ord.chs = groups.map(g => g[0].dataset.ch);
           else ord.arts[first.dataset.ch] = groups.map(g => g[0].dataset.el);
           cfg.ord = ord;
