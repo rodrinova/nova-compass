@@ -9,7 +9,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Compass">
 <!-- Versão da app = número do pull request que a publicou; aparece no aviso de atualização -->
-<meta name="app-version" content="250">
+<meta name="app-version" content="251">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <title>NOVA Compass</title>
 <!-- Ícone: o N ameixa com brilho no fundo preto (assets/brand/gerador/render-icons.js) -->
@@ -31718,6 +31718,8 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
         }
         const vars = lib.varsOf[pk.code] || [];
         if (vars.length && !pk.letter) { (issues.noVariant[pk.code] ||= { k: el.code, t: r.t, n: 0, vars }).n++; }
+        // com subtipos do projeto, o código sem letra é só o artigo: não entra como linha (fica o aviso para escolher o subtipo)
+        if (!pk.letter && vars.some(v => v._proj)) return;
         if (pk.letter && !el._custom && !vars.some(v => v.letter.toUpperCase() === pk.letter) && !(cfg.arm_subs?.[pk.code] || []).some(sb => String(sb.v || '').toUpperCase() === pk.letter) && !described(mqtFull(el.code, pk.letter), pk.code)) { (issues.badVariant[r.k] ||= { k: r.k, t: r.t, n: 0, full: mqtFull(el.code, pk.letter) }).n++; }
         const full = mqtFull(el.code, pk.letter);
         keyInfo[full] = { code: pk.code, letter: pk.letter };
@@ -31814,8 +31816,9 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
         const projSub = pk.letter && (lib.varsOf[el.code.toUpperCase()] || []).some(v => v._proj && String(v.letter).toUpperCase() === pk.letter);
         const mQ = projSub ? modelQF[mqtFull(el.code, pk.letter).toUpperCase()] : modelQ[el.code.toUpperCase()];
         if (mQ) { if (qs.length) overlap(projSub ? mqtFull(el.code, pk.letter) : el.code, qs.reduce((t, [, q]) => t + Number(q), 0)); return; }
-        // reserva do código sem letra quando o artigo já tem subtipos do projeto: quem conta são os subtipos
-        if (!qs.length && !pk.letter && (lib.varsOf[el.code.toUpperCase()] || []).some(v => v._proj)) return;
+        // com subtipos do projeto, o código sem letra é só o artigo: a reserva desaparece e a quantidade à mão fica em aviso
+        const pv = lib.varsOf[el.code.toUpperCase()] || [];
+        if (!pk.letter && pv.some(v => v._proj)) { if (qs.length) (issues.noVariant[el.code.toUpperCase()] ||= { k: el.code, t: 'quantidade à mão sem subtipo', n: 0, vars: pv }).n++; return; }
         if (!qs.length) { const it = items[(mqtFull(el.code, pk.letter)).toUpperCase()] || add(el, pk.letter, '', '', 0, 'manual', ''); it.reserved = true; it.byHand = true; return; }
         qs.forEach(([b, q]) => { add(el, pk.letter, '', b, Number(q), 'manual', '').byHand = true; if (b) blocksSet.add(b); });
       });
@@ -32709,7 +32712,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
         ...Object.values(I.unknown).map(x => mqtArmCode(x.k)
           ? row(`${MQT_DIM[mqtDimFam(mqtArmCode(x.k))].nome} sem descritivo: ${escapeHtml(x.k)}`, `${escapeHtml(x.t || '')} · ${x.n} no modelo — descreve-o neste MQT ou cria-o na Biblioteca`, `<button type="button" class="text-btn" data-mqt-arm="${escapeHtml(x.k)}">Descrever</button>`, `unk:${x.k}`)
           : row(`Keynote desconhecido: ${escapeHtml(x.k)}`, `${escapeHtml(x.t || '')} · ${x.n} elemento${x.n > 1 ? 's' : ''} — descreve-o neste MQT, acrescenta-o na Biblioteca ou corrige no Revit`, mqtNewCode(x.k) ? `<button type="button" class="text-btn" data-mqt-new="${escapeHtml(x.k)}">Descrever</button>` : '', `unk:${x.k}`)),
-        ...Object.values(I.noVariant).map(x => row(`Falta a variante: ${escapeHtml(mqtCodeDisp(x.k))}`, `${escapeHtml(x.t || '')} · usa ${x.vars.map(v => escapeHtml(`${mqtFull(x.k, v.letter)} (${v.label})`)).join(', ')}`, '', `novar:${x.k}`)),
+        ...Object.values(I.noVariant).map(x => row(`${x.vars.some(v => v._proj) ? 'Falta o subtipo' : 'Falta a variante'}: ${escapeHtml(mqtCodeDisp(x.k))}`, `${escapeHtml(x.t || '')} · usa ${x.vars.map(v => escapeHtml(`${mqtFull(x.k, v.letter)} (${v.label})`)).join(', ')}`, '', `novar:${x.k}`)),
         ...Object.values(I.badVariant).map(x => row(`Variante que não existe na biblioteca: ${escapeHtml(x.k)}`, `${escapeHtml(x.t || '')} · ${x.n} elemento${x.n > 1 ? 's' : ''} — descreve-a neste MQT (deixa de avisar) ou cria-a na Biblioteca`, x.full ? `<button type="button" class="text-btn" data-mqt-edit="${escapeHtml(x.full)}">Editar</button>` : '', `badvar:${x.k}`)),
         ...Object.values(I.overlap || {}).map(x => row(`Medido no Revit: ${escapeHtml(mqtCodeDisp(x.k))}`, `O Revit mede ${fmtNum(x.revit)}; ${fmtNum(x.hand)} posto${x.hand === 1 ? '' : 's'} à mão não conta${x.hand === 1 ? '' : 'm'} (prevalece o Revit)${x.hand !== x.revit ? ' — os números não batem certo' : ''}`, '', `overlap:${x.k}`)),
         ...Object.values(I.noField).map(x => row(`Falta a medição: ${escapeHtml(x.k)}`, `A tabela não tem a coluna ${escapeHtml(x.need)}`, '', `nofield:${x.k}`)),
