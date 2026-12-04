@@ -9,7 +9,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Compass">
 <!-- Versão da app = número do pull request que a publicou; aparece no aviso de atualização -->
-<meta name="app-version" content="251">
+<meta name="app-version" content="252">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <title>NOVA Compass</title>
 <!-- Ícone: o N ameixa com brilho no fundo preto (assets/brand/gerador/render-icons.js) -->
@@ -4804,6 +4804,7 @@
   .mqt-sub-dims { display: grid; gap: 6px; margin-bottom: 4px; }
   .mqt-sub-dim { display: grid; grid-template-columns: auto 1fr minmax(90px, 140px); align-items: center; gap: 8px; min-height: 38px; font-size: 0.875rem; cursor: pointer; }
   .mqt-sub-dim .form-input { margin: 0; }
+  .mr-rem b { display: block; font-size: 1rem; margin-bottom: 8px; } .mr-rem p { margin: 0 0 12px; line-height: 1.5; color: var(--text-2); }
   .mqt-hl-chk { display: flex; align-items: center; gap: 8px; margin: 10px 0 4px; font-size: 0.875rem; cursor: pointer; }
   .mqt-grp .kc { font-weight: var(--fw-semibold); }
   .mqt-sub .kn { font-weight: var(--fw-medium); }
@@ -6401,6 +6402,7 @@
       Promise.resolve(proposalState?.flush?.()).catch(() => {}).finally(() => openState(h.v));
     });
     function pushCurrentView(newState) {
+      setTimeout(() => memberRemindersCheck().catch(() => {}), 800);   // lembretes pessoais deixados entretanto
       // Sair de uma proposta nova por gravar: fica guardada como rascunho no Pipeline
       if (currentViewState?.name === 'proposal' && !(newState.name === 'proposal' && !newState.proposalId)) ppLeaveSave();
       const sameView = JSON.stringify(currentViewState) === JSON.stringify(newState);
@@ -29449,9 +29451,37 @@ Grant-CsApplicationAccessPolicy -PolicyName "NOVA-Compass" -Global</pre>
     ], mockNewsSeen = null;
     const nwWait = () => new Promise(res => { const t0 = Date.now(); const tick = () => { const m = document.getElementById('quick-modal'); if (m.style.display !== 'flex' && !document.querySelector('.tour-bubble, .bc-show, .nw-back')) res(true); else if (Date.now() - t0 > 120000) res(false); else setTimeout(tick, 1500); }; tick(); });
     const nwImg = src => src ? `<img class="nw-img" src="${escapeHtml(src)}" alt="" loading="lazy" onerror="this.remove()">` : '';
+    // Lembretes pessoais (member_reminders): aparecem quando a pessoa abre a app ou muda de página, até tocar em «Visto».
+    // Quem o deixou fica no título; vários seguidos aparecem um a seguir ao outro.
+    async function memberRemindersCheck(force = false) {
+      if (devMode || SANDBOX || memberRemindersCheck.busy) return;
+      const now = Date.now(); if (!force && now - (memberRemindersCheck.at || 0) < 60000) return;
+      memberRemindersCheck.at = now; memberRemindersCheck.busy = true;
+      try {
+        const me = await getCurrentMember(); if (!me?.id) return;
+        const r = await supabase.from('member_reminders').select('id, title, body, created_by, created_at').eq('member_id', me.id).is('seen_at', null).order('created_at');
+        if (r.error || !r.data?.length) return;
+        const team = await loadAllMembers().catch(() => []);
+        for (const x of r.data) {
+          if (!(await nwWait())) return;
+          const who = team.find(m => m.id === x.created_by)?.name?.split(' ')[0] || '';
+          await new Promise(done => {
+            openQuickModal(who && x.created_by !== me.id ? `Lembrete de ${who}` : 'Lembrete', `
+              <div class="mr-rem"><b>${escapeHtml(x.title)}</b>${x.body ? `<p>${escapeHtml(x.body).replace(/\n/g, '<br>')}</p>` : ''}</div>
+              <div class="mqt-modal-acts"><button type="button" class="secondary-btn" id="mr-later">Lembrar mais tarde</button><button type="button" class="primary-btn" id="mr-seen">Visto</button></div>`);
+            document.getElementById('mr-later').addEventListener('click', () => { closeQuickModal(); done(); });
+            document.getElementById('mr-seen').addEventListener('click', async () => {
+              await supabase.from('member_reminders').update({ seen_at: new Date().toISOString() }).eq('id', x.id).then(() => {}, () => {});
+              closeQuickModal(); done();
+            });
+          });
+        }
+      } finally { memberRemindersCheck.busy = false; }
+    }
     async function appOpenNotices() {
       if (appOpenNotices.done) return; appOpenNotices.done = true;
       const me = await getCurrentMember(); if (!me?.id) return;
+      await memberRemindersCheck(true);
       setTimeout(() => iconUpdateNotice().catch(() => {}), 2500);   // fica em fila atrás dos pedidos e das novidades
       // 1) os meus pedidos que ficaram feitos e que ainda não vi
       let done = [];
