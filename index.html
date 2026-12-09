@@ -9,7 +9,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Compass">
 <!-- Versão da app = número do pull request que a publicou; aparece no aviso de atualização -->
-<meta name="app-version" content="253">
+<meta name="app-version" content="254">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <title>NOVA Compass</title>
 <!-- Ícone: o N ameixa com brilho no fundo preto (assets/brand/gerador/render-icons.js) -->
@@ -4806,6 +4806,7 @@
   .mqt-sub-dim .form-input { margin: 0; }
   .mr-rem b { display: block; font-size: 1rem; margin-bottom: 8px; } .mr-rem p { margin: 0 0 12px; line-height: 1.5; color: var(--text-2); }
   /* Câmara: pedidos e tramitação (cada pedido abre e fecha com o seu histórico) */
+  .cm-dl-grp + .cm-dl-grp { margin-top: 10px; } .cm-dl-h { font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--text-2); padding: 8px 0 2px; border-bottom: 1px solid var(--border); }
   .cm-req { border-top: 1px solid var(--border); }
   .cm-req:first-of-type { border-top: 0; }
   .cm-req > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 10px; padding: 12px 0; }
@@ -16556,9 +16557,9 @@ Grant-CsApplicationAccessPolicy -PolicyName "NOVA-Compass" -Global</pre>
           <div class="cm-req-body">${its.length ? `<div class="timeline">${its.map(x => row(x, false)).join('')}</div>` : '<div class="gantt-empty">Ainda sem histórico neste pedido.</div>'}
             <div class="cm-req-acts">${acts}</div></div></details>`;
       };
-      const byReq = reqs.map(r => group(r.id, r.title, [camReqKindLabel(r.kind) !== r.title ? camReqKindLabel(r.kind) : '', r.ref_number ? 'n.º ' + r.ref_number : '', r.submitted_on ? 'submetido a ' + fmtLongD(r.submitted_on) : ''].filter(Boolean).join(' · '),
+      const byReq = reqs.map(r => group(r.id, r.title, [camReqKindLabel(r.kind) !== r.title ? camReqKindLabel(r.kind) : '', r.ref_number ? 'n.º ' + r.ref_number : '', r.submitted_on ? 'submetido a ' + fmtLongD(r.submitted_on) : '', r.manager_name || r.manager_email ? 'gestor: ' + [r.manager_name, r.manager_email].filter(Boolean).join(', ') : ''].filter(Boolean).join(' · '),
         statusOf(r.id), items.filter(x => x.req === r.id),
-        `<button type="button" class="text-btn" data-cm-req-fu="${escapeHtml(r.id)}">+ Ponto de situação</button><button type="button" class="text-btn" data-cm-req-doc="${escapeHtml(r.id)}">+ Ofício</button><button type="button" class="text-btn" data-cm-req-edit="${escapeHtml(r.id)}">Editar pedido</button>`)).join('');
+        `${r.manager_email ? `<a class="text-btn" href="mailto:${escapeHtml(r.manager_email)}">E-mail ao gestor</a>` : ''}<button type="button" class="text-btn" data-cm-req-fu="${escapeHtml(r.id)}">+ Ponto de situação</button><button type="button" class="text-btn" data-cm-req-doc="${escapeHtml(r.id)}">+ Ofício</button><button type="button" class="text-btn" data-cm-req-edit="${escapeHtml(r.id)}">Editar pedido</button>`)).join('');
       const orphan = items.filter(x => !x.req || !requests.some(r => r.id === x.req));
       const orphanHtml = orphan.length ? group('_none', 'Sem pedido associado', 'Toca num registo para o arrumar num pedido', '', orphan, '') : '';
       const body = camReqView === 'all'
@@ -16583,6 +16584,10 @@ Grant-CsApplicationAccessPolicy -PolicyName "NOVA-Compass" -Global</pre>
           <div><label class="field-label" for="rq-ref">N.º do requerimento</label><input type="text" id="rq-ref" class="form-input" placeholder="ex.: 123/2026" value="${escapeHtml(req?.ref_number || '')}"></div>
           <div><label class="field-label" for="rq-date">Data de submissão</label><input type="date" id="rq-date" class="form-input" value="${escapeHtml(req?.submitted_on || '')}"></div>
         </div>
+        <div class="form-grid">
+          <div><label class="field-label" for="rq-mgr">Gestor do pedido na Câmara</label><input type="text" id="rq-mgr" class="form-input" placeholder="Nome" value="${escapeHtml(req?.manager_name || '')}"></div>
+          <div><label class="field-label" for="rq-mail">E-mail do gestor</label><input type="email" id="rq-mail" class="form-input" placeholder="nome@cm-….pt" value="${escapeHtml(req?.manager_email || '')}"></div>
+        </div>
         ${isEdit ? '' : `<label class="field-label" for="rq-status">Estado</label><select id="rq-status" class="form-input"><option value="">— sem ponto de situação —</option>${FOLLOWUP_STATUSES.map(x => `<option${x === 'Submetido' ? ' selected' : ''}>${escapeHtml(x)}</option>`).join('')}</select>`}
         <label class="field-label" for="rq-notes">Notas <span class="muted">(opcional)</span></label>
         <textarea id="rq-notes" class="form-input" rows="3">${escapeHtml(req?.notes || '')}</textarea>
@@ -16596,7 +16601,9 @@ Grant-CsApplicationAccessPolicy -PolicyName "NOVA-Compass" -Global</pre>
         const title = document.getElementById('rq-title').value.trim();
         if (!title) return formError('rq-msg', 'Escreve a designação do pedido.');
         const row = { kind: document.getElementById('rq-kind').value, title, ref_number: valOrNull(document.getElementById('rq-ref').value.trim()),
-          submitted_on: document.getElementById('rq-date').value || null, notes: valOrNull(document.getElementById('rq-notes').value.trim()) };
+          submitted_on: document.getElementById('rq-date').value || null, notes: valOrNull(document.getElementById('rq-notes').value.trim()),
+          manager_name: valOrNull(document.getElementById('rq-mgr').value.trim()), manager_email: valOrNull(document.getElementById('rq-mail').value.trim()) };
+        if (row.manager_email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(row.manager_email)) return formError('rq-msg', 'O e-mail do gestor não parece válido.');
         try {
           const me = (await getCurrentMember())?.id ?? null;
           if (isEdit) await dbUpdate('municipal_requests', req.id, row, mockRequests);
@@ -16656,7 +16663,7 @@ Grant-CsApplicationAccessPolicy -PolicyName "NOVA-Compass" -Global</pre>
       const docsRes = await docsP;
       camReqCache[project.id] = requests;
 
-      box.innerHTML = camaraDeadlinesHtml(legal, nOficios, dl) + `
+      box.innerHTML = camaraDeadlinesHtml(legal, nOficios, dl, requests, (docsRes.docs || []).filter(camIsLetter)) + `
         <div class="gantt-wrap" id="cm-docs"></div>
 
         <div class="gantt-wrap">
@@ -16682,6 +16689,8 @@ Grant-CsApplicationAccessPolicy -PolicyName "NOVA-Compass" -Global</pre>
         ${camaraRequestsHtml(project, requests, followups, docsRes.docs || [])}`;
 
       drawCamaraDocs(box.querySelector('#cm-docs'), project, docsRes, reopenTab);
+      box.querySelectorAll('[data-cm-dl-doc]').forEach(r => r.addEventListener('click', () =>
+        openCamaraDocModal(project, (docsRes.docs || []).find(d => String(d.id) === r.dataset.cmDlDoc), reopenTab)));
       box.querySelectorAll('[data-cm-stage]').forEach(r => r.addEventListener('click', () =>
         openPhaseModal(r.dataset.cmStage, { onSaved: reopenTab, fromProject: true })));
       box.querySelectorAll('[data-cm-defer]').forEach(b => b.addEventListener('click', e => { e.stopPropagation(); openCamaraDeferred(project, b.dataset.cmDefer, stages, reopenTab); }));
@@ -18162,12 +18171,27 @@ Grant-CsApplicationAccessPolicy -PolicyName "NOVA-Compass" -Global</pre>
       return d.left === 0 ? 'Termina hoje' : `Faltam ${d.left} ${d.left === 1 ? 'dia' : 'dias'}`;
     }
     // Um só cartão "Prazos": os calculados pela lei (Câmara / NOVA) e os criados à mão, por data
-    function camaraDeadlinesHtml(list, oficioCount, manual = []) {
+    // Prazos por pedido: os da lei vão para o pedido do mesmo tipo (PIP → PIP; licenciamento, especialidades e ofícios →
+    // licenciamento; …) e os de resposta a ofício para o pedido do ofício; o resto fica em «Outros prazos».
+    const CAM_STAGE_REQ = { pip: 'pip', lic: 'licenciamento', esp: 'licenciamento', oficio: 'licenciamento', cp: 'comunicacao', util: 'utilizacao' };
+    function camaraDeadlinesHtml(list, oficioCount, manual = [], requests = [], letters = []) {
       const today = dateKey(new Date());
+      const reqs = [...requests].sort((a, b) => String(b.submitted_on || b.created_at || '').localeCompare(String(a.submitted_on || a.created_at || '')));
+      const reqOfStage = st => { const k = CAM_STAGE_REQ[camaraKind(st?.stage_types?.name)]; return k ? reqs.find(r => r.kind === k)?.id || null : null; };
       const items = [
-        ...list.map(d => ({ d, due: d.due, done: d.state === 'done' })),
-        ...manual.map(m => ({ m, due: m.event_date, done: !!m.done }))
+        ...list.map(d => ({ d, due: d.due, done: d.state === 'done', req: reqOfStage(d.stage) })),
+        ...manual.map(m => ({ m, due: m.event_date, done: !!m.done, req: null })),
+        ...letters.filter(x => x.reply_status === 'precisa' || (x.reply_status === 'respondido' && x.reply_deadline)).map(o => ({ o, due: o.reply_deadline, done: o.reply_status === 'respondido', req: reqs.some(r => r.id === o.request_id) ? o.request_id : null }))
       ].sort((a, b) => (a.done - b.done) || (a.due || '9999').localeCompare(b.due || '9999'));
+      const ofRow = o => {
+        const left = o.reply_deadline ? diffDays(today, o.reply_deadline) : null;
+        const done = o.reply_status === 'respondido';
+        const when = done ? 'Respondido' : left == null ? 'Sem prazo' : left < 0 ? `Passou há ${-left} ${left === -1 ? 'dia' : 'dias'}` : left === 0 ? 'Hoje' : `Faltam ${left} ${left === 1 ? 'dia' : 'dias'}`;
+        const cls = done ? 'ok' : left != null && left < 0 ? 'late' : left != null && left <= 5 ? 'soon' : '';
+        return `<div class="invoice-row cm-legal ${done ? 'done' : ''}" data-cm-dl-doc="${escapeHtml(o.id)}">
+          <span><b>Resposta ao ${escapeHtml(camDocKind(o).toLowerCase())}${o.ref_number ? ' n.º ' + escapeHtml(o.ref_number) : ''}</b><br><small>${escapeHtml(o.title || '')}${o.reply_deadline ? ' · até ' + escapeHtml(fmtDayMonthYear(o.reply_deadline)) : ''}</small></span>
+          <span class="cm-when ${cls}">${escapeHtml(when)}<small>NOVA</small></span></div>`;
+      };
       const legalRow = d => `
         <div class="invoice-row cm-legal ${d.state}" data-cm-stage="${escapeHtml(d.stage.id)}">
           <span><b>${escapeHtml(d.label)}</b><br><small>${escapeHtml(phaseName(d.stage))}${d.start ? ' · desde ' + escapeHtml(fmtDayMonthYear(d.start)) : ''}${d.due ? ' · até ' + escapeHtml(fmtDayMonthYear(d.due)) : ''}${d.rule?.hint ? ' · ' + escapeHtml(d.rule.hint) : ''}${d.regime === 'antigo' ? ' · regime anterior a 1/10/2026' : ''}</small>
@@ -18187,7 +18211,12 @@ Grant-CsApplicationAccessPolicy -PolicyName "NOVA-Compass" -Global</pre>
       };
       return `<div class="gantt-wrap">
           <div class="card-head"><h2>Prazos</h2><span class="card-head-actions"><span class="cm-of">${oficioCount ? `${oficioCount} ${oficioCount === 1 ? 'resposta a ofício' : 'respostas a ofício'}` : 'sem ofícios'}</span><button type="button" class="text-btn" id="cm-add-deadline">+ Novo prazo</button></span></div>
-          ${items.length ? items.map(x => x.d ? legalRow(x.d) : manualRow(x.m)).join('')
+          ${items.length ? (() => {
+              const rowOf = x => x.d ? legalRow(x.d) : x.o ? ofRow(x.o) : manualRow(x.m);
+              if (!reqs.length) return items.map(rowOf).join('');
+              const grp = (title, its) => its.length ? `<div class="cm-dl-grp"><div class="cm-dl-h">${escapeHtml(title)}</div>${its.map(rowOf).join('')}</div>` : '';
+              return reqs.map(r => grp(r.title + (r.ref_number ? ' · n.º ' + r.ref_number : ''), items.filter(x => x.req === r.id))).join('') + grp('Outros prazos', items.filter(x => !x.req));
+            })()
             : '<div class="gantt-empty">Os prazos da lei aparecem quando a fase de PIP ou de licenciamento tiver data de entrega (a submissão); os valores estão em Definições → Prazos camarários. Para outra data a vigiar, usa "+ Novo prazo".</div>'}
         </div>`;
     }
