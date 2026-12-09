@@ -47,3 +47,8 @@ alter table project_stages add constraint project_stages_revision_cause_check ch
 -- Antes do início da obra (RJUE art. 78.º e 80.º-A, até 5 dias antes): aviso de execução em obra + comunicação de início
 alter table public.project_stages add column if not exists works_start date;       -- início da obra (previsto)
 alter table public.project_stages add column if not exists aviso_obra_sent date;   -- aviso em obra atualizado e início comunicado a
+
+-- Alteração à licença (processo já licenciado), especialidades opcionais e correções à mão dos prazos
+alter table public.project_stages add column if not exists lic_alteracao boolean not null default false;
+alter table public.project_stages add column if not exists esp_required boolean;
+alter table public.project_stages add column if not exists camara_edits jsonb;
