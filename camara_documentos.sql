@@ -59,3 +59,30 @@ create policy "camara docs delete" on storage.objects for delete to authenticate
 -- Tipo «Outro» com nome próprio e descritivo / notas da equipa em cada documento
 alter table public.municipal_documents add column if not exists kind_other text;   -- ex.: 'Auto de vistoria'
 alter table public.municipal_documents add column if not exists notes text;        -- comentários, erros…
+
+-- Pedidos submetidos à Câmara (licenciamento, PIP, prorrogações, propriedade horizontal…). Cada pedido tem a sua
+-- tramitação (pontos de situação) e os ofícios que chegam no seu seguimento. O estado do pedido é o do último ponto de situação.
+create table if not exists public.municipal_requests (
+  id uuid primary key default gen_random_uuid(),
+  project_id uuid not null references public.projects(id) on delete cascade,
+  kind text not null default 'licenciamento',
+  title text not null check (length(trim(title)) > 0),
+  ref_number text,
+  submitted_on date,
+  notes text,
+  created_by uuid references public.team_members(id) on delete set null,
+  created_at timestamptz not null default now()
+);
+create index if not exists municipal_requests_project_idx on public.municipal_requests(project_id, submitted_on);
+alter table public.municipal_requests enable row level security;
+drop policy if exists "Só a equipa" on public.municipal_requests;
+create policy "Só a equipa" on public.municipal_requests for all to authenticated using (private.is_team_member()) with check (private.is_team_member());
+revoke all on public.municipal_requests from anon;
+grant select, insert, update, delete on public.municipal_requests to authenticated;
+alter table public.municipal_followups add column if not exists request_id uuid references public.municipal_requests(id) on delete set null;
+alter table public.municipal_documents add column if not exists request_id uuid references public.municipal_requests(id) on delete set null;
+alter table public.municipal_documents add column if not exists oficio_type text;     -- elementos | audiencia | deferimento | indeferimento | informacao | outro
+alter table public.municipal_documents add column if not exists reply_status text;    -- precisa | sem | respondido
+alter table public.municipal_documents add column if not exists reply_deadline date;
+alter table public.municipal_documents add column if not exists replied_on date;
+alter table public.municipal_documents add column if not exists reply_note text;

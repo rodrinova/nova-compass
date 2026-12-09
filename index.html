@@ -9,7 +9,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Compass">
 <!-- Versão da app = número do pull request que a publicou; aparece no aviso de atualização -->
-<meta name="app-version" content="252">
+<meta name="app-version" content="253">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <title>NOVA Compass</title>
 <!-- Ícone: o N ameixa com brilho no fundo preto (assets/brand/gerador/render-icons.js) -->
@@ -4805,6 +4805,24 @@
   .mqt-sub-dim { display: grid; grid-template-columns: auto 1fr minmax(90px, 140px); align-items: center; gap: 8px; min-height: 38px; font-size: 0.875rem; cursor: pointer; }
   .mqt-sub-dim .form-input { margin: 0; }
   .mr-rem b { display: block; font-size: 1rem; margin-bottom: 8px; } .mr-rem p { margin: 0 0 12px; line-height: 1.5; color: var(--text-2); }
+  /* Câmara: pedidos e tramitação (cada pedido abre e fecha com o seu histórico) */
+  .cm-req { border-top: 1px solid var(--border); }
+  .cm-req:first-of-type { border-top: 0; }
+  .cm-req > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 10px; padding: 12px 0; }
+  .cm-req > summary::-webkit-details-marker { display: none; }
+  .cm-req > summary::before { content: '›'; display: inline-block; width: 12px; color: var(--text-3); transition: transform .15s ease; }
+  .cm-req[open] > summary::before { transform: rotate(90deg); }
+  .cm-req-t { flex: 1; min-width: 0; } .cm-req-t b { display: block; font-size: var(--fs-md); } .cm-req-t small { color: var(--text-3); }
+  .cm-req-body { padding: 0 0 12px 22px; }
+  .cm-req-acts { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 6px; }
+  .cm-chip { display: inline-block; font-size: 0.72rem; font-weight: 600; padding: 2px 8px; border-radius: 99px; background: var(--surface-2); color: var(--text-2); white-space: nowrap; }
+  .cm-chip.warn { background: color-mix(in srgb, var(--warning) 16%, transparent); color: var(--warning); }
+  .cm-chip.bad { background: color-mix(in srgb, var(--danger) 14%, transparent); color: var(--danger); }
+  .cm-chip.ok { background: color-mix(in srgb, var(--success) 14%, transparent); color: var(--success); }
+  .cm-chip.acc { background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--accent); }
+  .tl-item.cm-of .tl-dot { border-radius: 3px; }
+  .cm-pend { background: color-mix(in srgb, var(--warning) 9%, transparent); border-radius: var(--r-sm); padding: 8px 12px; margin-bottom: 10px; font-size: var(--fs-sm); }
+  .cm-pend a, .cm-pend button { font: inherit; }
   .mqt-hl-chk { display: flex; align-items: center; gap: 8px; margin: 10px 0 4px; font-size: 0.875rem; cursor: pointer; }
   .mqt-grp .kc { font-weight: var(--fw-semibold); }
   .mqt-sub .kn { font-weight: var(--fw-medium); }
@@ -16476,23 +16494,147 @@ Grant-CsApplicationAccessPolicy -PolicyName "NOVA-Compass" -Global</pre>
     const mockCredentials = { 'mock-1': { username: 'nova.arquitetos', has: true, pw: 'demo-1234', updated_at: new Date().toISOString() } };
     const safeUrl = u => /^https?:\/\//i.test(String(u || '').trim()) ? String(u).trim() : null;
 
+    // ---- Pedidos à Câmara: cada pedido (licenciamento, prorrogação, propriedade horizontal…) tem a sua tramitação
+    // (pontos de situação) e os ofícios que chegam no seu seguimento. O estado do pedido é o do último ponto de situação.
+    const CAM_REQ_KINDS = [['licenciamento', 'Licenciamento'], ['pip', 'Pedido de informação prévia (PIP)'], ['comunicacao', 'Comunicação prévia'],
+      ['prorrogacao_prazo', 'Prorrogação de prazo de resposta'], ['prorrogacao_alvara', 'Prorrogação do alvará de obra'], ['alvara', 'Emissão de alvará'],
+      ['propriedade_horizontal', 'Constituição em propriedade horizontal'], ['utilizacao', 'Autorização de utilização'], ['outro', 'Outro']];
+    const camReqKindLabel = k => (CAM_REQ_KINDS.find(x => x[0] === k) || CAM_REQ_KINDS.at(-1))[1];
+    const CAM_OF_TYPES = [['elementos', 'Pedido de elementos'], ['audiencia', 'Audiência prévia'], ['deferimento', 'Deferimento'], ['indeferimento', 'Indeferimento'], ['informacao', 'Informação'], ['outro', 'Outro']];
+    const camOfTypeLabel = k => (CAM_OF_TYPES.find(x => x[0] === k) || [null, ''])[1];
+    const CAM_REPLY = [['precisa', 'Precisa de resposta'], ['sem', 'Sem resposta necessária'], ['respondido', 'Respondido']];
+    const mockRequests = [];
+    const camReqCache = {};   // projectId → pedidos (para os formulários de ofícios e pontos de situação)
+    const camIsLetter = d => ['oficio', 'informacao', 'parecer'].includes(d.kind);
+    let camReqView = (() => { try { return localStorage.getItem('cm-req-view') || 'req'; } catch { return 'req'; } })();
+    const camReqOpenKey = pid => 'cm-req-open:' + pid;
+    function camReplyChip(d) {
+      const fmt = k => parseDateKey(k).toLocaleDateString('pt-PT', { day: 'numeric', month: 'short' });
+      if (d.reply_status === 'respondido') return `<span class="cm-chip ok">Respondido${d.replied_on ? ' ' + escapeHtml(fmt(d.replied_on)) : ''}</span>`;
+      if (d.reply_status === 'sem') return '<span class="cm-chip">Sem resposta necessária</span>';
+      if (d.reply_status === 'precisa') {
+        if (!d.reply_deadline) return '<span class="cm-chip warn">Precisa de resposta</span>';
+        const late = d.reply_deadline < dateKey(new Date());
+        return `<span class="cm-chip ${late ? 'bad' : 'warn'}">${late ? 'Prazo passou' : 'Responder até'} ${escapeHtml(fmt(d.reply_deadline))}</span>`;
+      }
+      return '';
+    }
+    function camaraRequestsHtml(project, requests, followups, docs) {
+      const fmtLongD = k => parseDateKey(k).toLocaleDateString('pt-PT', { day: 'numeric', month: 'short', year: 'numeric' });
+      const letters = docs.filter(camIsLetter);
+      const reqName = id => { const r = requests.find(x => x.id === id); return r ? r.title : ''; };
+      // cada linha do histórico: ponto de situação ou ofício
+      const items = [
+        ...followups.map(f => ({ t: 'fu', id: f.id, req: f.request_id || null, date: f.followup_date, at: f.created_at, f })),
+        ...letters.map(d => ({ t: 'of', id: d.id, req: d.request_id || null, date: d.doc_date || String(d.created_at || '').slice(0, 10), at: d.created_at, d }))
+      ].sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')) || String(b.at || '').localeCompare(String(a.at || '')));
+      const row = (x, withReq) => {
+        const tag = withReq ? `<span class="cm-chip acc">${escapeHtml(x.req ? reqName(x.req) : 'Sem pedido')}</span> ` : '';
+        if (x.t === 'fu') { const f = x.f; return `
+          <div class="tl-item click-row" data-cm-fu="${escapeHtml(f.id)}"><span class="tl-dot"></span><div class="tl-body">
+            <div class="tl-top"><b>${tag}${escapeHtml(f.status)}</b><span>${escapeHtml(fmtLongD(f.followup_date))}${ataMemberNames[f.created_by] ? ' · ' + escapeHtml(ataMemberNames[f.created_by]) : ''}</span></div>
+            ${f.notes ? `<div class="tl-notes">${escapeHtml(f.notes)}</div>` : ''}</div></div>`; }
+        const d = x.d, ty = camOfTypeLabel(d.oficio_type);
+        return `
+          <div class="tl-item click-row cm-of" data-cm-doc="${escapeHtml(d.id)}"><span class="tl-dot"></span><div class="tl-body">
+            <div class="tl-top"><b>${tag}${escapeHtml(camDocKind(d))}${d.ref_number ? ' n.º ' + escapeHtml(d.ref_number) : ''}${ty ? ` · ${escapeHtml(ty)}` : ''}</b><span>${x.date ? escapeHtml(fmtLongD(x.date)) : 'sem data'}</span></div>
+            <div class="tl-notes">${escapeHtml(d.title || '')} ${camReplyChip(d)} <button type="button" class="text-btn" data-cm-doc-open="${escapeHtml(d.id)}">Abrir</button></div>
+            ${d.reply_status === 'respondido' && d.reply_note ? `<div class="tl-notes"><small>Resposta: ${escapeHtml(d.reply_note)}</small></div>` : ''}</div></div>`;
+      };
+      const pend = letters.filter(d => d.reply_status === 'precisa').sort((a, b) => String(a.reply_deadline || '9999').localeCompare(String(b.reply_deadline || '9999')));
+      const pendHtml = pend.length ? `<div class="cm-pend"><b>${pend.length} ofício${pend.length > 1 ? 's' : ''} por responder:</b> ${pend.map(d => `<button type="button" class="text-btn" data-cm-doc="${escapeHtml(d.id)}">${escapeHtml(d.ref_number ? 'n.º ' + d.ref_number : d.title)}</button> ${camReplyChip(d)}`).join(' · ')}</div>` : '';
+      let open = []; try { open = JSON.parse(localStorage.getItem(camReqOpenKey(project.id)) || 'null'); } catch { open = null; }
+      const statusOf = id => items.find(x => x.t === 'fu' && x.req === id)?.f.status || '';
+      const done = st => /deferido|indeferido|alvará emitido/i.test(st);
+      const reqs = [...requests].sort((a, b) => String(b.submitted_on || b.created_at || '').localeCompare(String(a.submitted_on || a.created_at || '')));
+      const group = (id, head, sub, st, its, acts) => {
+        const nP = its.filter(x => x.t === 'of' && x.d.reply_status === 'precisa').length;
+        const isOpen = open ? open.includes(id) : (!done(st) || nP > 0);
+        return `<details class="cm-req" data-cm-req="${escapeHtml(id)}"${isOpen ? ' open' : ''}><summary>
+            <span class="cm-req-t"><b>${escapeHtml(head)}</b><small>${escapeHtml(sub)}</small></span>
+            ${nP ? `<span class="cm-chip warn">${nP} por responder</span>` : ''}${st ? `<span class="cm-chip${done(st) ? ' ok' : ''}">${escapeHtml(st)}</span>` : ''}</summary>
+          <div class="cm-req-body">${its.length ? `<div class="timeline">${its.map(x => row(x, false)).join('')}</div>` : '<div class="gantt-empty">Ainda sem histórico neste pedido.</div>'}
+            <div class="cm-req-acts">${acts}</div></div></details>`;
+      };
+      const byReq = reqs.map(r => group(r.id, r.title, [camReqKindLabel(r.kind) !== r.title ? camReqKindLabel(r.kind) : '', r.ref_number ? 'n.º ' + r.ref_number : '', r.submitted_on ? 'submetido a ' + fmtLongD(r.submitted_on) : ''].filter(Boolean).join(' · '),
+        statusOf(r.id), items.filter(x => x.req === r.id),
+        `<button type="button" class="text-btn" data-cm-req-fu="${escapeHtml(r.id)}">+ Ponto de situação</button><button type="button" class="text-btn" data-cm-req-doc="${escapeHtml(r.id)}">+ Ofício</button><button type="button" class="text-btn" data-cm-req-edit="${escapeHtml(r.id)}">Editar pedido</button>`)).join('');
+      const orphan = items.filter(x => !x.req || !requests.some(r => r.id === x.req));
+      const orphanHtml = orphan.length ? group('_none', 'Sem pedido associado', 'Toca num registo para o arrumar num pedido', '', orphan, '') : '';
+      const body = camReqView === 'all'
+        ? (items.length ? `<div class="timeline">${items.map(x => row(x, true)).join('')}</div>` : '')
+        : byReq + orphanHtml;
+      return `<div class="gantt-wrap" id="cm-reqs">
+          <div class="card-head"><h2>Pedidos e tramitação</h2><span class="card-head-actions">
+            <span class="segmented" role="group" aria-label="Vista"><button type="button" data-cm-view="req" class="${camReqView === 'req' ? 'active' : ''}">Por pedido</button><button type="button" data-cm-view="all" class="${camReqView === 'all' ? 'active' : ''}">Tudo</button></span>
+            <button type="button" class="text-btn" id="cm-add-req">+ Pedido</button><button type="button" class="text-btn" id="cm-add-fu">+ Ponto de situação</button></span></div>
+          ${pendHtml}
+          ${body || '<div class="gantt-empty">Sem pedidos. Cria um pedido por cada requerimento à Câmara (licenciamento, prorrogação, propriedade horizontal…): os pontos de situação e os ofícios ficam arrumados dentro de cada um.</div>'}
+        </div>`;
+    }
+    function openCamaraRequestModal(project, req, onSaved) {
+      const isEdit = !!req;
+      openQuickModal(isEdit ? 'Pedido à Câmara' : 'Novo pedido à Câmara', `
+        <label class="field-label" style="margin-top:0;" for="rq-kind">Tipo de pedido</label>
+        <select id="rq-kind" class="form-input">${CAM_REQ_KINDS.map(([k, l]) => `<option value="${k}"${k === (req?.kind || 'licenciamento') ? ' selected' : ''}>${escapeHtml(l)}</option>`).join('')}</select>
+        <label class="field-label" for="rq-title">Designação</label>
+        <input type="text" id="rq-title" class="form-input" maxlength="120" value="${escapeHtml(req?.title || camReqKindLabel(req?.kind || 'licenciamento'))}">
+        <div class="form-grid">
+          <div><label class="field-label" for="rq-ref">N.º do requerimento</label><input type="text" id="rq-ref" class="form-input" placeholder="ex.: 123/2026" value="${escapeHtml(req?.ref_number || '')}"></div>
+          <div><label class="field-label" for="rq-date">Data de submissão</label><input type="date" id="rq-date" class="form-input" value="${escapeHtml(req?.submitted_on || '')}"></div>
+        </div>
+        ${isEdit ? '' : `<label class="field-label" for="rq-status">Estado</label><select id="rq-status" class="form-input"><option value="">— sem ponto de situação —</option>${FOLLOWUP_STATUSES.map(x => `<option${x === 'Submetido' ? ' selected' : ''}>${escapeHtml(x)}</option>`).join('')}</select>`}
+        <label class="field-label" for="rq-notes">Notas <span class="muted">(opcional)</span></label>
+        <textarea id="rq-notes" class="form-input" rows="3">${escapeHtml(req?.notes || '')}</textarea>
+        <button type="button" id="rq-save" class="primary-btn">Guardar</button>
+        ${isEdit ? '<button type="button" id="rq-del" class="secondary-btn danger-btn">Eliminar pedido</button>' : ''}
+        <div id="rq-msg" class="form-msg"></div>`);
+      let titleTouched = isEdit;
+      document.getElementById('rq-title').addEventListener('input', () => { titleTouched = true; });
+      document.getElementById('rq-kind').addEventListener('change', e => { if (!titleTouched) document.getElementById('rq-title').value = camReqKindLabel(e.target.value); });
+      document.getElementById('rq-save').addEventListener('click', async () => {
+        const title = document.getElementById('rq-title').value.trim();
+        if (!title) return formError('rq-msg', 'Escreve a designação do pedido.');
+        const row = { kind: document.getElementById('rq-kind').value, title, ref_number: valOrNull(document.getElementById('rq-ref').value.trim()),
+          submitted_on: document.getElementById('rq-date').value || null, notes: valOrNull(document.getElementById('rq-notes').value.trim()) };
+        try {
+          const me = (await getCurrentMember())?.id ?? null;
+          if (isEdit) await dbUpdate('municipal_requests', req.id, row, mockRequests);
+          else {
+            const r = await dbInsert('municipal_requests', { ...row, project_id: project.id, created_by: me }, mockRequests);
+            const st = document.getElementById('rq-status').value;
+            if (st) await dbInsert('municipal_followups', { project_id: project.id, request_id: r.id, followup_date: row.submitted_on || dateKey(new Date()), status: st, notes: null, created_by: me }, mockFollowups);
+          }
+          closeQuickModal(); showToast('Pedido guardado'); onSaved && onSaved();
+        } catch (err) { formError('rq-msg', 'Não foi possível guardar: ' + err.message); }
+      });
+      document.getElementById('rq-del')?.addEventListener('click', async () => {
+        if (!window.confirm(`Eliminar o pedido «${req.title}»? Os pontos de situação e os ofícios ficam, em «Sem pedido associado».`)) return;
+        try { await dbDelete('municipal_requests', req.id, mockRequests); closeQuickModal(); showToast('Pedido eliminado'); onSaved && onSaved(); }
+        catch (err) { formError('rq-msg', 'Não foi possível eliminar: ' + err.message); }
+      });
+    }
+    const camReqSelect = (id, projectId, cur) => { const rs = camReqCache[projectId] || []; return `<select id="${id}" class="form-input"><option value="">— Sem pedido associado —</option>${rs.map(r => `<option value="${escapeHtml(r.id)}"${r.id === cur ? ' selected' : ''}>${escapeHtml(r.title + (r.ref_number ? ' · n.º ' + r.ref_number : ''))}</option>`).join('')}</select>`; };
+
     async function renderCamaraPanel(project, box, deadlines, reopenTab, stages = []) {
       box.innerHTML = '<div class="gantt-wrap"><div class="detail-loading">A carregar…</div></div>';
-      let followups = [], cred = null, log = [];
+      let followups = [], cred = null, log = [], requests = [];
       const docsP = loadCamaraDocs(project.id);   // ofícios e informações (não impede o resto se faltar a tabela)
       try {
         if (devMode) {
           followups = mockFollowups.filter(f => f.project_id === project.id);
+          requests = mockRequests.filter(r => r.project_id === project.id);
           const c = mockCredentials[project.id];
           cred = c ? { username: c.username, secret_id: c.has ? 'x' : null, updated_at: c.updated_at } : null;
         } else {
-          const [f, c, lg] = await Promise.all([
+          const [f, c, lg, rq] = await Promise.all([
             supabase.from('municipal_followups').select('*').eq('project_id', project.id).order('followup_date', { ascending: false }).order('created_at', { ascending: false }),
             supabase.from('project_credentials').select('username, secret_id, updated_at, updated_by').eq('project_id', project.id).maybeSingle(),
-            supabase.from('credential_access_log').select('action, at, member_id').eq('project_id', project.id).order('at', { ascending: false }).limit(1)
+            supabase.from('credential_access_log').select('action, at, member_id').eq('project_id', project.id).order('at', { ascending: false }).limit(1),
+            supabase.from('municipal_requests').select('*').eq('project_id', project.id)
           ]);
           if (f.error) throw f.error;
-          followups = f.data || []; cred = c.data || null; log = lg.data || [];
+          followups = f.data || []; cred = c.data || null; log = lg.data || []; requests = rq.error ? [] : (rq.data || []);
         }
       } catch (err) {
         box.innerHTML = `<div class="error-box">Não foi possível carregar os dados da câmara: ${escapeHtml(err.message)}<br><br>Se for a primeira vez, corre checklists_prazos_camara.sql no Supabase.</div>`;
@@ -16512,6 +16654,7 @@ Grant-CsApplicationAccessPolicy -PolicyName "NOVA-Compass" -Global</pre>
       const nOficios = stages.filter(s => (['lic', 'pip'].includes(camaraKind(s.stage_types?.name)) && s.revision_kind === 'oficio') || camaraKind(s.stage_types?.name) === 'oficio').length;
 
       const docsRes = await docsP;
+      camReqCache[project.id] = requests;
 
       box.innerHTML = camaraDeadlinesHtml(legal, nOficios, dl) + `
         <div class="gantt-wrap" id="cm-docs"></div>
@@ -16536,18 +16679,7 @@ Grant-CsApplicationAccessPolicy -PolicyName "NOVA-Compass" -Global</pre>
             : '<div class="gantt-empty">Ainda sem acesso guardado. Guarda aqui o utilizador e a palavra-passe da plataforma da câmara: fica cifrada e só a equipa lhe chega.</div>'}
         </div>
 
-        <div class="gantt-wrap">
-          <div class="card-head"><h2>Tramitação</h2><button type="button" class="text-btn" id="cm-add-fu">+ Ponto de situação</button></div>
-          ${followups.length ? `<div class="timeline">${followups.map(f => `
-            <div class="tl-item click-row" data-cm-fu="${escapeHtml(f.id)}">
-              <span class="tl-dot"></span>
-              <div class="tl-body">
-                <div class="tl-top"><b>${escapeHtml(f.status)}</b><span>${escapeHtml(fmtLongD(f.followup_date))}${ataMemberNames[f.created_by] ? ' · ' + escapeHtml(ataMemberNames[f.created_by]) : ''}</span></div>
-                ${f.notes ? `<div class="tl-notes">${escapeHtml(f.notes)}</div>` : ''}
-              </div>
-            </div>`).join('')}</div>`
-            : '<div class="gantt-empty">Sem registos. Sempre que falares com a câmara ou o processo mudar de estado, regista aqui um ponto de situação — fica o histórico do processo.</div>'}
-        </div>`;
+        ${camaraRequestsHtml(project, requests, followups, docsRes.docs || [])}`;
 
       drawCamaraDocs(box.querySelector('#cm-docs'), project, docsRes, reopenTab);
       box.querySelectorAll('[data-cm-stage]').forEach(r => r.addEventListener('click', () =>
@@ -16563,8 +16695,24 @@ Grant-CsApplicationAccessPolicy -PolicyName "NOVA-Compass" -Global</pre>
       box.querySelectorAll('[data-cm-marco]').forEach(r => r.addEventListener('click', () =>
         openMarcoModal({ milestoneId: r.dataset.cmMarco, onSuccess: reopenTab })));
       document.getElementById('cm-add-fu').addEventListener('click', () => openFollowupModal(project, null, followups[0], reopenTab));
-      box.querySelectorAll('[data-cm-fu]').forEach(r => r.addEventListener('click', () =>
+      const rbox = box.querySelector('#cm-reqs');
+      rbox.querySelectorAll('[data-cm-fu]').forEach(r => r.addEventListener('click', () =>
         openFollowupModal(project, followups.find(f => String(f.id) === r.dataset.cmFu), null, reopenTab)));
+      rbox.querySelectorAll('[data-cm-doc]').forEach(r => r.addEventListener('click', e => { e.stopPropagation();
+        openCamaraDocModal(project, (docsRes.docs || []).find(d => String(d.id) === r.dataset.cmDoc), reopenTab); }));
+      rbox.querySelectorAll('[data-cm-doc-open]').forEach(b => b.addEventListener('click', e => { e.stopPropagation(); openCamaraDoc((docsRes.docs || []).find(d => String(d.id) === b.dataset.cmDocOpen)); }));
+      document.getElementById('cm-add-req').addEventListener('click', () => openCamaraRequestModal(project, null, reopenTab));
+      rbox.querySelectorAll('[data-cm-req-edit]').forEach(b => b.addEventListener('click', () => openCamaraRequestModal(project, requests.find(r => r.id === b.dataset.cmReqEdit), reopenTab)));
+      rbox.querySelectorAll('[data-cm-req-fu]').forEach(b => b.addEventListener('click', () => {
+        const last = followups.find(f => f.request_id === b.dataset.cmReqFu);
+        openFollowupModal(project, null, last, reopenTab, b.dataset.cmReqFu);
+      }));
+      rbox.querySelectorAll('[data-cm-req-doc]').forEach(b => b.addEventListener('click', () => openCamaraDocModal(project, null, reopenTab, b.dataset.cmReqDoc)));
+      rbox.querySelectorAll('[data-cm-view]').forEach(b => b.addEventListener('click', () => { camReqView = b.dataset.cmView; try { localStorage.setItem('cm-req-view', camReqView); } catch { /* sem armazenamento */ } reopenTab && reopenTab(); }));
+      rbox.querySelectorAll('details.cm-req').forEach(dt => dt.addEventListener('toggle', () => {
+        const ids = [...rbox.querySelectorAll('details.cm-req')].filter(x => x.open).map(x => x.dataset.cmReq);
+        try { localStorage.setItem(camReqOpenKey(project.id), JSON.stringify(ids)); } catch { /* sem armazenamento */ }
+      }));
       const revealPw = async () => {
         if (devMode) return mockCredentials[project.id]?.pw ?? null;
         const r = await supabase.rpc('reveal_project_password', { p_project: project.id });
@@ -17027,7 +17175,7 @@ Grant-CsApplicationAccessPolicy -PolicyName "NOVA-Compass" -Global</pre>
       return R;
     }
 
-    function openCamaraDocModal(project, doc, onSaved) {
+    function openCamaraDocModal(project, doc, onSaved, reqId = null) {
       const kindSel = (id, cur) => `<select id="${id}" class="form-input">${CAM_DOC_KINDS.map(([k, l]) => `<option value="${k}"${k === cur ? ' selected' : ''}>${l}</option>`).join('')}</select>`;
       if (doc) {
         openQuickModal('Documento da Câmara', `
@@ -17041,6 +17189,19 @@ Grant-CsApplicationAccessPolicy -PolicyName "NOVA-Compass" -Global</pre>
             <input type="text" id="cd-other" class="form-input" maxlength="80" placeholder="ex.: Auto de vistoria, Notificação, Requerimento" value="${escapeHtml(doc.kind_other || '')}"></div>
           <label class="field-label">N.º</label>
           <input type="text" id="cd-ref" class="form-input" placeholder="ex: 1234/DGU/2025" value="${escapeHtml(doc.ref_number || '')}">
+          <label class="field-label" for="cd-req">Pedido</label>
+          ${camReqSelect('cd-req', project.id, doc.request_id || '')}
+          <div id="cd-of-wrap"${camIsLetter(doc) ? '' : ' hidden'}>
+            <div class="form-grid">
+              <div><label class="field-label" for="cd-oftype">Tipo de ofício</label><select id="cd-oftype" class="form-input"><option value="">—</option>${CAM_OF_TYPES.map(([k, l]) => `<option value="${k}"${k === doc.oficio_type ? ' selected' : ''}>${l}</option>`).join('')}</select></div>
+              <div><label class="field-label" for="cd-reply">Resposta</label><select id="cd-reply" class="form-input"><option value="">—</option>${CAM_REPLY.map(([k, l]) => `<option value="${k}"${k === doc.reply_status ? ' selected' : ''}>${l}</option>`).join('')}</select></div>
+            </div>
+            <div id="cd-dl-wrap"${doc.reply_status === 'precisa' ? '' : ' hidden'}><label class="field-label" for="cd-dl">Prazo para responder</label><input type="date" id="cd-dl" class="form-input" value="${escapeHtml(doc.reply_deadline || '')}"></div>
+            <div id="cd-rp-wrap"${doc.reply_status === 'respondido' ? '' : ' hidden'}>
+              <label class="field-label" for="cd-rpd">Respondido em</label><input type="date" id="cd-rpd" class="form-input" value="${escapeHtml(doc.replied_on || '')}">
+              <label class="field-label" for="cd-rpn">O que se respondeu <span class="muted">(opcional)</span></label><input type="text" id="cd-rpn" class="form-input" value="${escapeHtml(doc.reply_note || '')}">
+            </div>
+          </div>
           <label class="field-label" for="cd-notes">Descritivo / notas <span class="muted">(opcional)</span></label>
           <textarea id="cd-notes" class="form-input" rows="3" placeholder="Comentários, erros a corrigir, o que falta…">${escapeHtml(doc.notes || '')}</textarea>
           <div class="field-hint">${escapeHtml([doc.file_name, fmtFileSize(doc.size_bytes), doc.original_bytes && doc.original_bytes > doc.size_bytes ? 'era ' + fmtFileSize(doc.original_bytes) : null, ataMemberNames[doc.created_by] ? 'carregado por ' + ataMemberNames[doc.created_by] : null].filter(Boolean).join(' · '))}</div>
@@ -17049,13 +17210,22 @@ Grant-CsApplicationAccessPolicy -PolicyName "NOVA-Compass" -Global</pre>
           <button type="button" id="cd-del" class="secondary-btn danger-btn">Eliminar</button>
           <div id="cd-msg" class="form-msg"></div>`);
         document.getElementById('cd-open').addEventListener('click', () => openCamaraDoc(doc));
-        document.getElementById('cd-kind').addEventListener('change', e => { const o = e.target.value === 'outro'; document.getElementById('cd-other-wrap').hidden = !o; if (o) document.getElementById('cd-other').focus(); });
+        document.getElementById('cd-kind').addEventListener('change', e => { const o = e.target.value === 'outro'; document.getElementById('cd-other-wrap').hidden = !o; if (o) document.getElementById('cd-other').focus(); document.getElementById('cd-of-wrap').hidden = !camIsLetter({ kind: e.target.value }); });
+        document.getElementById('cd-reply').addEventListener('change', e => { document.getElementById('cd-dl-wrap').hidden = e.target.value !== 'precisa'; document.getElementById('cd-rp-wrap').hidden = e.target.value !== 'respondido'; if (e.target.value === 'respondido' && !document.getElementById('cd-rpd').value) document.getElementById('cd-rpd').value = dateKey(new Date()); });
         document.getElementById('cd-save').addEventListener('click', async () => {
           const title = document.getElementById('cd-title').value.trim();
           if (!title) return formError('cd-msg', 'Escreve o título.');
           const kind = document.getElementById('cd-kind').value;
           const patch = { title, kind, kind_other: kind === 'outro' ? valOrNull(document.getElementById('cd-other').value.trim()) : null, doc_date: document.getElementById('cd-date').value || null,
-            ref_number: valOrNull(document.getElementById('cd-ref').value.trim()), notes: valOrNull(document.getElementById('cd-notes').value.trim()) };
+            ref_number: valOrNull(document.getElementById('cd-ref').value.trim()), notes: valOrNull(document.getElementById('cd-notes').value.trim()),
+            request_id: document.getElementById('cd-req').value || null };
+          if (camIsLetter({ kind })) {
+            const rs = document.getElementById('cd-reply').value || null;
+            Object.assign(patch, { oficio_type: document.getElementById('cd-oftype').value || null, reply_status: rs,
+              reply_deadline: rs === 'precisa' ? (document.getElementById('cd-dl').value || null) : null,
+              replied_on: rs === 'respondido' ? (document.getElementById('cd-rpd').value || null) : null,
+              reply_note: rs === 'respondido' ? valOrNull(document.getElementById('cd-rpn').value.trim()) : null });
+          }
           try { await dbUpdate('municipal_documents', doc.id, patch, mockCamaraDocs); closeQuickModal(); showToast('Documento guardado'); onSaved && onSaved(); }
           catch (err) { formError('cd-msg', 'Não foi possível guardar: ' + err.message); }
         });
@@ -17071,7 +17241,9 @@ Grant-CsApplicationAccessPolicy -PolicyName "NOVA-Compass" -Global</pre>
       }
 
       openQuickModal('Carregar documentos da Câmara', `
-        <label class="field-label" style="margin-top:0;" for="cd-files">Ficheiros</label>
+        <label class="field-label" style="margin-top:0;" for="cd-req">Pedido</label>
+        ${camReqSelect('cd-req', project.id, reqId || '')}
+        <label class="field-label" for="cd-files">Ficheiros</label>
         <input type="file" id="cd-files" class="form-input" accept="application/pdf,.pdf,image/jpeg,image/png,image/webp,image/heic,.heic" multiple>
         <div class="field-hint">PDF ou fotografia, um ou vários de uma vez. Antes de enviar, a app comprime cada ficheiro para no máximo 5 MB, mantendo o texto legível. Os PDF com texto que já cabem nos 5 MB ficam como estão.</div>
         <div id="cd-list"></div>
@@ -17138,7 +17310,7 @@ Grant-CsApplicationAccessPolicy -PolicyName "NOVA-Compass" -Global</pre>
             btn.textContent = todo.length > 1 ? `A guardar ${done + 1}/${todo.length}…` : 'A guardar…';
             const ext = it.res.type === 'application/pdf' ? 'pdf' : it.res.type === 'image/png' ? 'png' : it.res.type === 'image/webp' ? 'webp' : 'jpg';
             const path = `${project.id}/${crypto.randomUUID?.() ?? Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10)}.${ext}`;
-            const row = { project_id: project.id, kind: it.kind, kind_other: it.kind === 'outro' ? valOrNull(String(it.other || '').trim()) : null, notes: valOrNull(String(it.notes || '').trim()),
+            const row = { project_id: project.id, request_id: document.getElementById('cd-req')?.value || null, kind: it.kind, kind_other: it.kind === 'outro' ? valOrNull(String(it.other || '').trim()) : null, notes: valOrNull(String(it.notes || '').trim()),
               title: it.title.trim(), ref_number: valOrNull(String(it.ref || '').trim()), doc_date: it.date || null,
               path, file_name: it.file.name, mime: it.res.type, size_bytes: it.res.blob.size, original_bytes: it.file.size, created_by: me };
             if (devMode) { const o = { id: 'cd-' + Date.now() + done, ...row, created_at: new Date().toISOString(), url: URL.createObjectURL(it.res.blob) }; mockCamaraDocs.push(o); saved.push(o); }
@@ -17225,8 +17397,9 @@ Grant-CsApplicationAccessPolicy -PolicyName "NOVA-Compass" -Global</pre>
       });
     }
 
-    async function openFollowupModal(project, fu, last, onSaved) {
+    async function openFollowupModal(project, fu, last, onSaved, reqId = null) {
       const isEdit = !!fu;
+      const curReq = fu ? (fu.request_id || '') : (reqId || '');
       const cur = fu?.status ?? last?.status ?? 'Em apreciação';
       openQuickModal(isEdit ? 'Ponto de situação' : 'Novo ponto de situação', `
         <div class="form-grid">
@@ -17234,6 +17407,8 @@ Grant-CsApplicationAccessPolicy -PolicyName "NOVA-Compass" -Global</pre>
           <div><label class="field-label" style="margin-top:0;">Estado do processo</label>
             <select id="fu-status" class="form-input">${FOLLOWUP_STATUSES.map(x => `<option${x === cur ? ' selected' : ''}>${escapeHtml(x)}</option>`).join('')}${FOLLOWUP_STATUSES.includes(cur) ? '' : `<option selected>${escapeHtml(cur)}</option>`}</select></div>
         </div>
+        <label class="field-label" for="fu-req">Pedido</label>
+        ${camReqSelect('fu-req', project.id, curReq)}
         <label class="field-label">O que se passou</label>
         <textarea id="fu-notes" class="form-input" rows="4" placeholder="ex: Liguei ao técnico; aguarda parecer das Águas de Gaia.">${escapeHtml(fu?.notes ?? '')}</textarea>
         <button type="button" id="fu-save" class="primary-btn">Guardar</button>
@@ -17243,7 +17418,7 @@ Grant-CsApplicationAccessPolicy -PolicyName "NOVA-Compass" -Global</pre>
       document.getElementById('fu-save').addEventListener('click', async () => {
         const date = document.getElementById('fu-date').value;
         if (!date) return formError('fu-msg', 'Indica a data.');
-        const row = { followup_date: date, status: document.getElementById('fu-status').value, notes: valOrNull(document.getElementById('fu-notes').value.trim()) };
+        const row = { followup_date: date, status: document.getElementById('fu-status').value, notes: valOrNull(document.getElementById('fu-notes').value.trim()), request_id: document.getElementById('fu-req').value || null };
         try {
           if (isEdit) await dbUpdate('municipal_followups', fu.id, row, mockFollowups);
           else await dbInsert('municipal_followups', { ...row, project_id: project.id, created_by: me }, mockFollowups);
