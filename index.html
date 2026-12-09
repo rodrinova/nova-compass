@@ -9,7 +9,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Compass">
 <!-- Versão da app = número do pull request que a publicou; aparece no aviso de atualização -->
-<meta name="app-version" content="254">
+<meta name="app-version" content="255">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <title>NOVA Compass</title>
 <!-- Ícone: o N ameixa com brilho no fundo preto (assets/brand/gerador/render-icons.js) -->
@@ -4806,6 +4806,8 @@
   .mqt-sub-dim .form-input { margin: 0; }
   .mr-rem b { display: block; font-size: 1rem; margin-bottom: 8px; } .mr-rem p { margin: 0 0 12px; line-height: 1.5; color: var(--text-2); }
   /* Câmara: pedidos e tramitação (cada pedido abre e fecha com o seu histórico) */
+  .cm-dl-edit { display: block; margin-top: 2px; font-size: 0.75rem; }
+  .cm-legal.off { opacity: .55; }
   .cm-dl-grp + .cm-dl-grp { margin-top: 10px; } .cm-dl-h { font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--text-2); padding: 8px 0 2px; border-bottom: 1px solid var(--border); }
   .cm-req { border-top: 1px solid var(--border); }
   .cm-req:first-of-type { border-top: 0; }
@@ -8594,7 +8596,7 @@ Grant-CsApplicationAccessPolicy -PolicyName "NOVA-Compass" -Global</pre>
         const notDone = stages.filter(s => !isStageDone(s) && !isAwardStage(s));
         const running = notDone.filter(s => isStageActive(s) || s.status === 'review');
         const nowStages = running.length ? running : notDone.filter(s => s.status !== 'interrupted').slice(0, 1);
-        const camaraDueOf = s => legalDet.find(d => d.stage.id === s.id && d.who === 'camara' && d.state !== 'done' && d.due);
+        const camaraDueOf = s => legalDet.find(d => d.stage.id === s.id && d.who === 'camara' && d.state !== 'done' && d.state !== 'off' && d.due);
         const peopleOf = s => (stageAssignees[s.id] || []);
         const nowHtml = nowStages.length ? nowStages.map(s => {
           const late = isStageLate(s, hojeKeyDet);
@@ -8624,7 +8626,7 @@ Grant-CsApplicationAccessPolicy -PolicyName "NOVA-Compass" -Global</pre>
         const firstName = n => String(n || '').split(' ')[0];
         const whoOwner = ownerName ? firstName(ownerName) : 'Sem responsável';
         const namesOf = ids => (ids || []).map(id => firstName(ataMemberNames[id] || marcoMembers[id] || '')).filter(Boolean).join(', ');
-        legalDet.filter(d => d.due && d.state !== 'done').forEach(d => nextItems.push({ date: d.due, title: CAMARA_ACTION[d.key] || d.label,
+        legalDet.filter(d => d.due && d.state !== 'done' && d.state !== 'off').forEach(d => nextItems.push({ date: d.due, title: CAMARA_ACTION[d.key] || d.label,
           who: d.who === 'camara' ? 'Câmara' : whoOwner, sub: phaseName(d.stage), stageId: d.stage.id, camara: d.who === 'camara' }));
         projectMarcos.filter(m => !m.done && m.auto_kind !== 'delivery' && m.event_date && (m.event_date >= hojeKeyDet || marcoTypes[m.type_id]?.is_deadline || m.alert_days != null))
           .forEach(m => nextItems.push({ date: m.event_date, title: m.title, who: namesOf(m.owner_ids) || whoOwner,
@@ -11301,7 +11303,7 @@ Grant-CsApplicationAccessPolicy -PolicyName "NOVA-Compass" -Global</pre>
         if (m.done || !m.event_date || m.event_date >= today || !(t?.is_deadline || m.alert_days != null)) return;
         overdue.push({ col: 'marco', rank: 8, kind: 'prazo late', title: m.title, sub: `Prazo manual · passou ${leftTxt(m.event_date)}`, color: 'var(--danger)', marcoId: m.id });
       });
-      legal.filter(d => d.due && d.state !== 'done').forEach(d => {
+      legal.filter(d => d.due && d.state !== 'done' && d.state !== 'off').forEach(d => {
         const who = d.who === 'camara' ? 'Prazo da Câmara' : 'Prazo NOVA';
         const o = { col: 'marco', kind: 'prazo', title: d.label, sub: `${who} · ${leftTxt(d.due)}`, color: d.state === 'late' ? 'var(--danger)' : d.state === 'soon' ? 'var(--warning)' : 'var(--accent)', stageId: d.stage.id };
         if (d.due > today) future.push({ ...o, date: d.due, rank: 3 });
@@ -16497,7 +16499,7 @@ Grant-CsApplicationAccessPolicy -PolicyName "NOVA-Compass" -Global</pre>
 
     // ---- Pedidos à Câmara: cada pedido (licenciamento, prorrogação, propriedade horizontal…) tem a sua tramitação
     // (pontos de situação) e os ofícios que chegam no seu seguimento. O estado do pedido é o do último ponto de situação.
-    const CAM_REQ_KINDS = [['licenciamento', 'Licenciamento'], ['pip', 'Pedido de informação prévia (PIP)'], ['comunicacao', 'Comunicação prévia'],
+    const CAM_REQ_KINDS = [['licenciamento', 'Licenciamento'], ['alteracao_licenca', 'Alteração à licença'], ['pip', 'Pedido de informação prévia (PIP)'], ['comunicacao', 'Comunicação prévia'],
       ['prorrogacao_prazo', 'Prorrogação de prazo de resposta'], ['prorrogacao_alvara', 'Prorrogação do alvará de obra'], ['alvara', 'Emissão de alvará'],
       ['propriedade_horizontal', 'Constituição em propriedade horizontal'], ['utilizacao', 'Autorização de utilização'], ['outro', 'Outro']];
     const camReqKindLabel = k => (CAM_REQ_KINDS.find(x => x[0] === k) || CAM_REQ_KINDS.at(-1))[1];
@@ -16689,6 +16691,10 @@ Grant-CsApplicationAccessPolicy -PolicyName "NOVA-Compass" -Global</pre>
         ${camaraRequestsHtml(project, requests, followups, docsRes.docs || [])}`;
 
       drawCamaraDocs(box.querySelector('#cm-docs'), project, docsRes, reopenTab);
+      box.querySelectorAll('[data-cm-dl-edit]').forEach(b => b.addEventListener('click', e => {
+        e.stopPropagation(); const [sid, key] = b.dataset.cmDlEdit.split('|');
+        const d = legal.find(x => String(x.stage.id) === sid && x.key === key); if (d) openCamaraDeadlineEdit(d, reopenTab);
+      }));
       box.querySelectorAll('[data-cm-dl-doc]').forEach(r => r.addEventListener('click', () =>
         openCamaraDocModal(project, (docsRes.docs || []).find(d => String(d.id) === r.dataset.cmDlDoc), reopenTab)));
       box.querySelectorAll('[data-cm-stage]').forEach(r => r.addEventListener('click', () =>
@@ -18088,10 +18094,14 @@ Grant-CsApplicationAccessPolicy -PolicyName "NOVA-Compass" -Global</pre>
           push(s, key, s.delivery_date, { done: !!s.approval_date, regime: reg, warn, note: hadOficio ? 'Houve ofício depois da submissão: a contagem pode ter ficado suspensa — confirmar' : null });
           // aviso no local: só para submissões recentes (as antigas já foram tratadas fora da app)
           if (s.delivery_date >= addDaysKey(today, -60) || s.aviso_local_sent) push(s, 'aviso_local', s.delivery_date, { done: !!s.aviso_local_sent });
-          if (s.approval_date) {
+          // especialidades: só quando a fase as pede (numa alteração à licença depende do que a Câmara pedir no ofício)
+          const espReq = s.esp_required ?? !s.lic_alteracao;
+          if (s.approval_date && espReq) {
             const esp = sorted.find(x => kindOf(x) === 'esp' && x.delivery_date && x.delivery_date >= s.approval_date);
             push(s, 'especialidades', s.approval_date, { done: !!esp });
           }
+          // alteração à licença sem especialidades: a decisão da Câmara leva ao aditamento do alvará
+          if (s.approval_date && !espReq) push(s, 'alvara', s.approval_date, { done: !!s.alvara_date });
         }
         if (k === 'esp' && s.delivery_date && licBase && regimeOf(licBase.delivery_date) === 'novo')
           push(s, 'deliberacao', s.delivery_date, { done: !!s.approval_date });
@@ -18115,11 +18125,44 @@ Grant-CsApplicationAccessPolicy -PolicyName "NOVA-Compass" -Global</pre>
         else if (s.oficio_deadline) push(s, 'oficio', s.oficio_date, { due: s.oficio_deadline, done: !!s.delivery_date });
         else out.push({ stage: s, key: 'oficio', rule: R.oficio, label: 'Resposta a ofício', who: 'nova', start: s.oficio_date, due: null, done: !!s.delivery_date, warn: 'Indica na fase o prazo do ofício (ou "sem prazo")' });
       });
+      // correções à mão (project_stages.camara_edits): outra data, cumprido, ou «não se aplica»
       out.forEach(d => {
+        const ov = d.stage?.camara_edits?.[d.key];
+        d.due0 = d.due;
+        if (ov) { if (ov.due) { d.due = ov.due; d.edited = true; } if (ov.done) d.done = true; if (ov.off) d.off = true; if (ov.note) d.note = [d.note, ov.note].filter(Boolean).join(' · '); }
         d.left = d.due ? diffDays(today, d.due) : null;
-        d.state = d.done ? 'done' : d.due == null ? 'none' : d.left < 0 ? 'late' : d.left <= Number(d.rule?.alert ?? 5) ? 'soon' : 'ok';
+        d.state = d.off ? 'off' : d.done ? 'done' : d.due == null ? 'none' : d.left < 0 ? 'late' : d.left <= Number(d.rule?.alert ?? 5) ? 'soon' : 'ok';
       });
       return out;
+    }
+    // Corrigir um prazo calculado em qualquer momento: outra data, dar como cumprido, ou «não se aplica» neste processo
+    function openCamaraDeadlineEdit(d, onSaved) {
+      const ov = d.stage.camara_edits?.[d.key] || {};
+      openQuickModal('Editar prazo', `
+        <div class="field-hint" style="margin-top:0"><b>${escapeHtml(d.label)}</b> · ${escapeHtml(phaseName(d.stage))}<br>Pela lei: ${d.due0 ? escapeHtml(fmtDayMonthYear(d.due0)) : 'sem data calculada'}</div>
+        <label class="field-label" for="cde-due">Data limite</label>
+        <input type="date" id="cde-due" class="form-input" value="${escapeHtml(ov.due || d.due0 || '')}">
+        <label class="check-row"><input type="checkbox" id="cde-done"${ov.done ? ' checked' : ''}> Cumprido / decidido</label>
+        <label class="check-row"><input type="checkbox" id="cde-off"${ov.off ? ' checked' : ''}> Não se aplica neste processo</label>
+        <label class="field-label" for="cde-note">Nota <span class="muted">(opcional)</span></label>
+        <input type="text" id="cde-note" class="form-input" maxlength="200" placeholder="ex.: prorrogado por ofício de 12/11" value="${escapeHtml(ov.note || '')}">
+        <button type="button" id="cde-save" class="primary-btn">Guardar</button>
+        ${Object.keys(ov).length ? '<button type="button" id="cde-reset" class="secondary-btn">Repor o cálculo da lei</button>' : ''}
+        <div id="cde-msg" class="form-msg"></div>`);
+      const save = async v => {
+        const edits = { ...(d.stage.camara_edits || {}) };
+        if (v) edits[d.key] = v; else delete edits[d.key];
+        const patch = { camara_edits: Object.keys(edits).length ? edits : null };
+        try { await dbUpdate('project_stages', d.stage.id, patch, window.__mockCamStages || MOCK_STAGES); Object.assign(d.stage, patch); closeQuickModal(); showToast(v ? 'Prazo guardado' : 'Prazo reposto'); onSaved && onSaved(); }
+        catch (err) { formError('cde-msg', 'Não foi possível guardar: ' + err.message); }
+      };
+      document.getElementById('cde-save').addEventListener('click', () => {
+        const due = document.getElementById('cde-due').value || null;
+        const v = { ...(due && due !== d.due0 ? { due } : {}), ...(document.getElementById('cde-done').checked ? { done: true } : {}),
+          ...(document.getElementById('cde-off').checked ? { off: true } : {}), ...(document.getElementById('cde-note').value.trim() ? { note: document.getElementById('cde-note').value.trim() } : {}) };
+        save(Object.keys(v).length ? v : null);
+      });
+      document.getElementById('cde-reset')?.addEventListener('click', () => save(null));
     }
     // prazos que esperam por uma decisão da Câmara sobre a fase (fecham com a data do deferimento)
     const CAM_DECISION_KEYS = /^(pip$|pip_(?!validade)|old_pip_|lic_|old_lic_|deliberacao)/;
@@ -18165,6 +18208,7 @@ Grant-CsApplicationAccessPolicy -PolicyName "NOVA-Compass" -Global</pre>
       });
     }
     function camaraStateText(d) {
+      if (d.state === 'off') return 'Não se aplica';
       if (d.state === 'done') return d.who === 'camara' ? 'Decidido' : 'Cumprido';
       if (d.state === 'none') return '—';
       if (d.left < 0) return d.who === 'camara' ? `Passou há ${-d.left} ${d.left === -1 ? 'dia' : 'dias'}` : `Atrasado ${-d.left} ${d.left === -1 ? 'dia' : 'dias'}`;
@@ -18177,9 +18221,9 @@ Grant-CsApplicationAccessPolicy -PolicyName "NOVA-Compass" -Global</pre>
     function camaraDeadlinesHtml(list, oficioCount, manual = [], requests = [], letters = []) {
       const today = dateKey(new Date());
       const reqs = [...requests].sort((a, b) => String(b.submitted_on || b.created_at || '').localeCompare(String(a.submitted_on || a.created_at || '')));
-      const reqOfStage = st => { const k = CAM_STAGE_REQ[camaraKind(st?.stage_types?.name)]; return k ? reqs.find(r => r.kind === k)?.id || null : null; };
+      const reqOfStage = st => { const c = camaraKind(st?.stage_types?.name); const k = c === 'lic' && st.lic_alteracao ? 'alteracao_licenca' : CAM_STAGE_REQ[c]; return k ? (reqs.find(r => r.kind === k) || (k === 'alteracao_licenca' ? reqs.find(r => r.kind === 'licenciamento') : null))?.id || null : null; };
       const items = [
-        ...list.map(d => ({ d, due: d.due, done: d.state === 'done', req: reqOfStage(d.stage) })),
+        ...list.map(d => ({ d, due: d.due, done: d.state === 'done' || d.state === 'off', req: reqOfStage(d.stage) })),
         ...manual.map(m => ({ m, due: m.event_date, done: !!m.done, req: null })),
         ...letters.filter(x => x.reply_status === 'precisa' || (x.reply_status === 'respondido' && x.reply_deadline)).map(o => ({ o, due: o.reply_deadline, done: o.reply_status === 'respondido', req: reqs.some(r => r.id === o.request_id) ? o.request_id : null }))
       ].sort((a, b) => (a.done - b.done) || (a.due || '9999').localeCompare(b.due || '9999'));
@@ -18197,8 +18241,9 @@ Grant-CsApplicationAccessPolicy -PolicyName "NOVA-Compass" -Global</pre>
           <span><b>${escapeHtml(d.label)}</b><br><small>${escapeHtml(phaseName(d.stage))}${d.start ? ' · desde ' + escapeHtml(fmtDayMonthYear(d.start)) : ''}${d.due ? ' · até ' + escapeHtml(fmtDayMonthYear(d.due)) : ''}${d.rule?.hint ? ' · ' + escapeHtml(d.rule.hint) : ''}${d.regime === 'antigo' ? ' · regime anterior a 1/10/2026' : ''}</small>
             ${d.state === 'late' && d.who === 'camara' ? '<small class="cm-tacit">Prazo ultrapassado: possível deferimento tácito — confirmar com a Câmara/jurista</small>' : ''}
             ${d.warn ? `<small class="cm-warn">${escapeHtml(d.warn)}</small>` : ''}${d.note ? `<small class="cm-note">${escapeHtml(d.note)}</small>` : ''}</span>
-          <span class="cm-when ${d.state === 'late' ? 'late' : d.state === 'soon' ? 'soon' : d.state === 'done' ? 'ok' : ''}">${escapeHtml(camaraStateText(d))}<small>${d.who === 'camara' ? 'Câmara' : 'NOVA'}</small>
-            ${d.who === 'camara' && d.state !== 'done' && CAM_DECISION_KEYS.test(d.key) ? `<button type="button" class="secondary-btn cm-defer" data-cm-defer="${escapeHtml(d.stage.id)}">A Câmara deferiu</button>` : ''}</span>
+          <span class="cm-when ${d.state === 'late' ? 'late' : d.state === 'soon' ? 'soon' : d.state === 'done' ? 'ok' : ''}">${escapeHtml(camaraStateText(d))}<small>${d.who === 'camara' ? 'Câmara' : 'NOVA'}${d.edited || d.off ? ' · editado' : ''}</small>
+            <button type="button" class="text-btn cm-dl-edit" data-cm-dl-edit="${escapeHtml(d.stage.id)}|${escapeHtml(d.key)}">Editar prazo</button>
+            ${d.who === 'camara' && d.state !== 'done' && d.state !== 'off' && CAM_DECISION_KEYS.test(d.key) ? `<button type="button" class="secondary-btn cm-defer" data-cm-defer="${escapeHtml(d.stage.id)}">A Câmara deferiu</button>` : ''}</span>
         </div>`;
       const manualRow = m => {
         const left = diffDays(today, m.event_date);
@@ -36395,7 +36440,12 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
             <div class="field-hint">Com a decisão favorável conta a validade do PIP (2 anos) até ser submetido o licenciamento.</div>`;
         const avs = keep('ph-aviso', stage.aviso_local_sent || ''), alv = keep('ph-alvara', stage.alvara_date || ''), wd = keep('ph-works', stage.works_deadline || '');
         const ws = keep('ph-wstart', stage.works_start || ''), avo = keep('ph-avobra', stage.aviso_obra_sent || '');
-        if (k === 'lic' && !isRev) html += `<div class="form-grid"><div><label class="field-label" for="ph-approval">Arquitetura aprovada a</label><input type="date" id="ph-approval" class="form-input" value="${escapeHtml(appr)}"></div>
+        const lalt = keep('ph-licalt', !!stage.lic_alteracao), lesp = keep('ph-licesp', stage.esp_required ?? !stage.lic_alteracao);
+        if (k === 'lic' && !isRev) html += `<label class="check-row"><input type="checkbox" id="ph-licalt"${lalt ? ' checked' : ''}> Alteração à licença (processo já licenciado)</label>
+            <label class="check-row"><input type="checkbox" id="ph-licesp"${lesp ? ' checked' : ''}> Inclui entrega de especialidades <span class="muted">(depende do que a Câmara pedir)</span></label>`;
+        if (k === 'lic' && !isRev && !lesp) html += `<div class="form-grid"><div><label class="field-label" for="ph-alvara">Alvará (aditamento) levantado a</label><input type="date" id="ph-alvara" class="form-input" value="${escapeHtml(alv)}"></div>
+            <div><label class="field-label" for="ph-works">Obra tem de terminar até</label><input type="date" id="ph-works" class="form-input" value="${escapeHtml(wd)}"></div></div>`;
+        if (k === 'lic' && !isRev) html += `<div class="form-grid"><div><label class="field-label" for="ph-approval">${lalt ? 'Alteração aprovada a' : 'Arquitetura aprovada a'}</label><input type="date" id="ph-approval" class="form-input" value="${escapeHtml(appr)}"></div>
             <div><label class="field-label" for="ph-aviso">Aviso para o local enviado a</label><input type="date" id="ph-aviso" class="form-input" value="${escapeHtml(avs)}"></div></div>
             <div class="field-hint">A data de entrega é a submissão. A app lembra de enviar ao dono de obra o aviso a afixar no local; a aprovação faz contar os 6 meses das especialidades.</div>`;
         if (k === 'esp') html += `<div class="form-grid"><div><label class="field-label" for="ph-approval">Licença deferida a</label><input type="date" id="ph-approval" class="form-input" value="${escapeHtml(appr)}"></div>
@@ -36418,6 +36468,10 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
             <select id="ph-cause" class="form-input"><option value="">Escolher…</option><option value="cliente"${rc === 'cliente' ? ' selected' : ''}>Pedido do cliente</option><option value="nova"${rc === 'nova' ? ' selected' : ''}>Retrabalho nosso</option><option value="camara"${rc === 'camara' ? ' selected' : ''}>Exigência da Câmara</option><option value="terceiros"${rc === 'terceiros' ? ' selected' : ''}>Terceiros (especialidades, parceiros, outras entidades)</option></select>`;
         }
         camaraBox.innerHTML = html;
+        ['ph-licalt', 'ph-licesp'].forEach(id => document.getElementById(id)?.addEventListener('change', e => {
+          if (id === 'ph-licalt' && document.getElementById('ph-licesp')) document.getElementById('ph-licesp').checked = !e.target.checked;
+          drawCamara();
+        }));
         const rkSel = cur('ph-revkind'); if (rkSel) rkSel.addEventListener('change', drawCamara);
         const none = cur('ph-ofnone'); if (none) none.addEventListener('change', () => { cur('ph-ofdeadline').disabled = none.checked; });
       };
@@ -36508,6 +36562,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
         // Câmara (só os campos que estão à vista)
         const g = id => document.getElementById(id);
         if (g('ph-pip')) patch.pip_kind = valOrNull(g('ph-pip').value);
+        if (g('ph-licalt')) { patch.lic_alteracao = g('ph-licalt').checked; patch.esp_required = g('ph-licesp').checked; }
         if (g('ph-cause')) patch.revision_cause = valOrNull(g('ph-cause').value);
         if (g('ph-approval')) patch.approval_date = valOrNull(g('ph-approval').value);
         if (g('ph-aviso')) patch.aviso_local_sent = valOrNull(g('ph-aviso').value);
