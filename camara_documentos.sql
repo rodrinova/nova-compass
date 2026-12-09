@@ -86,3 +86,7 @@ alter table public.municipal_documents add column if not exists reply_status tex
 alter table public.municipal_documents add column if not exists reply_deadline date;
 alter table public.municipal_documents add column if not exists replied_on date;
 alter table public.municipal_documents add column if not exists reply_note text;
+
+-- Gestor de cada pedido na Câmara
+alter table public.municipal_requests add column if not exists manager_name text;
+alter table public.municipal_requests add column if not exists manager_email text;
