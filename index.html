@@ -9,7 +9,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Compass">
 <!-- Versão da app = número do pull request que a publicou; aparece no aviso de atualização -->
-<meta name="app-version" content="255">
+<meta name="app-version" content="256">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <title>NOVA Compass</title>
 <!-- Ícone: o N ameixa com brilho no fundo preto (assets/brand/gerador/render-icons.js) -->
@@ -30562,7 +30562,22 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
     // Unidades da NOVA: m², ml, un, vg (m³ só no movimento de terras). Espessuras sempre em mm. MQT só de arquitetura.
     const MQT_UNITS = ['m²', 'ml', 'un', 'vg', 'm³'];
     const MQT_SOURCES = [['area', 'Área'], ['volume', 'Volume'], ['length', 'Comprimento'], ['count', 'Contagem'], ['perimeter', 'Perímetro'], ['opening', 'Largura × altura (vãos)'], ['manual', 'À mão (não se modela)'], ['derived', 'Calculado a partir de outros']];
-    const MQT_FIELD_LABEL = { a: 'Área', v: 'Volume', len: 'Comprimento', n: 'Contagem', p: 'Perímetro', w: 'Largura', h: 'Altura' };
+    const MQT_FIELD_LABEL = { a: 'Área', v: 'Volume', len: 'Comprimento', n: 'Contagem', p: 'Perímetro', w: 'Largura', h: 'Altura', dp: 'Profundidade', e: 'Espessura' };
+    // Medição peça a peça (Casework do Revit), escolhida no projeto (mqt_project.custom[código].piece):
+    //  size   — um subartigo por tamanho (largura × profundidade), à unidade (soleiras, peitoris)
+    //  frame4 — guarnição em quadro completo: 2 × (largura + altura) em ml, um subartigo por profundidade × espessura
+    //  frame3 — guarnição de ombreiras e padieira: 2 × altura + largura em ml, idem
+    const MQT_PIECE = { size: { unit: 'un', need: ['w', 'dp'] }, frame4: { unit: 'ml', need: ['w', 'h'] }, frame3: { unit: 'ml', need: ['w', 'h'] } };
+    const mqtMm = v => { const x = Number(v); return Number.isFinite(x) && x > 0 ? Math.round(x > 20 ? x : x * 1000) : null; };
+    function mqtPieceRow(el, r) {
+      // profundidade e espessura nunca passam de 2 m nem ficam abaixo de 2 mm: abaixo de 2 é metros, acima é mm
+      const sm = v => { const x = Number(v); return Number.isFinite(x) && x > 0 ? Math.round(x < 2 ? x * 1000 : x) : null; };
+      const W = mqtMm(r.w), H = mqtMm(r.h), D = sm(r.dp), E = sm(r.e), n = r.n || 1;
+      if (el.piece === 'size') return W && D ? { q: n, typeKey: `${W}x${D}`, extra: ` — (${W} × ${D}) mm` } : null;
+      if (!W || !H) return null;
+      const q = (el.piece === 'frame4' ? 2 * (W + H) : 2 * H + W) / 1000 * n;
+      return { q, typeKey: `${D || 0}x${E || 0}`, extra: D || E ? ` — ${[D ? `prof. ${D} mm` : '', E ? `esp. ${E} mm` : ''].filter(Boolean).join(', ')}` : '' };
+    }
     const MQT_SRC_FIELD = { area: 'a', volume: 'v', length: 'len', count: 'n', perimeter: 'p' };
     const MQT_UNIT_FIELD = { 'm²': 'a', 'm³': 'v', 'ml': 'len', 'un': 'n' };
     let mqtProjectId = '';
@@ -30701,15 +30716,23 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
       Object.keys(lib.elByCode).forEach(k => { if (lib.elByCode[k]._custom) delete lib.elByCode[k]; });
       const armCh = mqtArmCh(lib) || lib.chapters[lib.chapters.length - 1]?.code || MQT_ARM_CH;
       MQT_NODIM.clear(); Object.entries(cfg?.custom || {}).forEach(([code, c]) => { if (c?.nodim) MQT_NODIM.add(String(code).toUpperCase()); });
+      lib.elements.forEach(e => { if (e._pieceOrig) { Object.assign(e, e._pieceOrig); delete e._pieceOrig; delete e.piece; } });
       Object.entries(cfg?.custom || {}).forEach(([code, c]) => {
         const C = String(code).toUpperCase();
-        if (!c || lib.elByCode[C]) return;   // o da biblioteca prevalece (não se deixa criar o mesmo número)
+        const pc = MQT_PIECE[c?.piece] ? c.piece : null;
+        if (c && lib.elByCode[C]) {   // o da biblioteca prevalece (não se deixa criar o mesmo número); só a medição peça a peça é do projeto
+          const le = lib.elByCode[C];
+          if (pc) { le._pieceOrig = { unit: le.unit, qty_source: le.qty_source }; Object.assign(le, { piece: pc, unit: MQT_PIECE[pc].unit, qty_source: 'manual' }); }
+          return;
+        }
+        if (!c) return;
         const fam = mqtDimFam(C), num = Number(C.replace(/\D/g, '')) || 0;
         const e = fam
           ? { id: 'custom:' + C, code: C, chapter_code: fam === 'ARM' || !lib.chByCode[c.chapter] ? armCh : c.chapter, name: c.name || MQT_DIM[fam].nome, unit: 'un', qty_source: 'count', text: c.text || c.name || MQT_DIM[fam].nome, split_by_type: true }
           // outros artigos: o capítulo escolhido; a medição do Revit (se houver) pela unidade
           : { id: 'custom:' + C, code: c.code || C, chapter_code: lib.chByCode[c.chapter] ? c.chapter : armCh, name: c.name || '', unit: c.unit || 'un', qty_source: 'manual', text: c.text || c.name || '', split_by_type: false };
         Object.assign(e, { waste_pct: 0, derive_from: [], active: true, sort_order: 90000 + num, _custom: true, _at: c.at || '' });
+        if (pc && !fam) Object.assign(e, { piece: pc, unit: MQT_PIECE[pc].unit });
         lib.elements.push(e); lib.elByCode[C] = e;
       });
       // subtipos só deste projeto (specs.__subs): entram como variantes do elemento (marcadas _proj), depois das da biblioteca
@@ -30938,7 +30961,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
         const q = {}; document.querySelectorAll('.nw-q').forEach(i => { const v = numOrNull(i.value.replace(/\s/g, '')); if (v) q[i.dataset.b] = v; });
         try {
           const c2 = { ...custom }; if (code0) { delete c2[code0]; delete c2[code0.toUpperCase()]; }
-          c2[C] = { name: $('nw-name').value.trim(), text, unit: $('nw-unit').value, chapter, code: pk.code, at: ex?.at || new Date().toISOString(), ...(optOff ? { nodim: true } : {}) };
+          c2[C] = { name: $('nw-name').value.trim(), text, unit: $('nw-unit').value, chapter, code: pk.code, at: ex?.at || new Date().toISOString(), ...(optOff ? { nodim: true } : {}), ...(ex?.piece ? { piece: ex.piece } : {}) };
           const manual = { ...(cfg.manual || {}) }; if (code0) [code0, code0.toUpperCase(), mqtFull(code0, '')].forEach(k => delete manual[k]);
           manual[C] = q;   // sem quantidade: fica «a considerar» (o Revit pode trazê-la)
           const texts = { ...(cfg.texts || {}) }; if (code0 && ex?.text !== text) delete texts[code0.toUpperCase()];
@@ -31404,7 +31427,9 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
       n: ['count', 'contagem', 'quantidade', 'qty', 'quantity', 'qtd', 'qt', 'quant', 'unidades'],
       p: ['perimeter', 'perimetro'],
       w: ['width', 'largura', 'roughwidth', 'larguraembruto'],
-      h: ['height', 'altura', 'roughheight', 'alturaembruto']
+      h: ['height', 'altura', 'roughheight', 'alturaembruto'],
+      dp: ['depth', 'profundidade', 'desenvolvimento'],
+      e: ['thickness', 'espessura', 'esp']
     };
     function mqtHeadKey(h) {
       const n = mqtNormHead(h);
@@ -31415,6 +31440,8 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
       if (/^areas?/.test(n) || n === 'superficie') return 'a';
       if (/^(comprimento|length)/.test(n)) return 'len';
       if (/largura|width/.test(n)) return 'w';
+      if (/profundidade|depth|desenvolvimento/.test(n)) return 'dp';
+      if (/espessura|thickness/.test(n)) return 'e';
       if (/altura|height/.test(n) && !/nivel|level|desloc|offset|base|topo|top|peitoril|sill/.test(n)) return 'h';
       if (/^volume/.test(n)) return 'v';
       return null;
@@ -31433,14 +31460,14 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
       let v = Number(s);
       if (!isFinite(v)) return null;
       const u = unit.toLowerCase().replace(/\s/g, '');
-      if (field === 'len' || field === 'p' || field === 'w' || field === 'h') { if (u.startsWith('mm')) v /= 1000; else if (u.startsWith('cm')) v /= 100; }
+      if (field === 'len' || field === 'p' || field === 'w' || field === 'h' || field === 'dp' || field === 'e') { if (u.startsWith('mm')) v /= 1000; else if (u.startsWith('cm')) v /= 100; }
       if (field === 'a') { if (u.startsWith('mm')) v /= 1e6; else if (u.startsWith('cm')) v /= 1e4; }
       if (field === 'v') { if (u.startsWith('mm')) v /= 1e9; else if (u.startsWith('cm')) v /= 1e6; }
       return v;
     }
     // Lê uma tabela (.txt do Revit, .csv) → { rows, cols, warnings, title, cells, hi, needsMap }
     // map = { hi: linha dos cabeçalhos (-1 = sem cabeçalhos), cols: { k: índice, a: índice… } } — dito à mão no visualizador
-    const MQT_MAP_FIELDS = [['k', 'Keynote / código'], ['a', 'Área'], ['n', 'Quantidade / contagem'], ['len', 'Comprimento'], ['v', 'Volume'], ['p', 'Perímetro'], ['w', 'Largura'], ['h', 'Altura'], ['t', 'Tipo'], ['tm', 'Marca de tipo'], ['c', 'Categoria'], ['l', 'Piso / nível'], ['b', 'Bloco']];
+    const MQT_MAP_FIELDS = [['k', 'Keynote / código'], ['a', 'Área'], ['n', 'Quantidade / contagem'], ['len', 'Comprimento'], ['v', 'Volume'], ['p', 'Perímetro'], ['w', 'Largura'], ['h', 'Altura'], ['dp', 'Profundidade'], ['e', 'Espessura'], ['t', 'Tipo'], ['tm', 'Marca de tipo'], ['c', 'Categoria'], ['l', 'Piso / nível'], ['b', 'Bloco']];
     const mqtSigOf = r => (r || []).map(mqtNormHead).join('|');
     function mqtParseSchedule(text, fileName = '', map = null) {
       const lines = String(text).replace(/\r\n?/g, '\n').split('\n');
@@ -31460,7 +31487,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
       const title = cells.slice(0, Math.max(0, hi)).map(r => r.filter(Boolean).join(' ')).filter(Boolean)[0] || fileName.replace(/\.[^.]+$/, '');
       const base = { cells, hi, sep, title };
       if (cols.k == null) return { ...base, rows: [], cols, warnings: ['Não encontrei a coluna do keynote. Diz-me onde está cada coisa.'], needsMap: true };
-      const numF = ['a', 'v', 'len', 'n', 'p', 'w', 'h'].filter(f => cols[f] != null);
+      const numF = ['a', 'v', 'len', 'n', 'p', 'w', 'h', 'dp', 'e'].filter(f => cols[f] != null);
       const rows = [];
       for (let i = hi + 1; i < cells.length; i++) {
         const r = cells[i];
@@ -31604,7 +31631,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
     }
     // Artigo = elemento (texto geral, sem a variante); subartigos = variantes / tipos, com as quantidades
     const mqtCap = s => s ? s.charAt(0).toUpperCase() + s.slice(1) : s;
-    const mqtHasSubs = (lib, el) => !!(lib.varsOf[el.code.toUpperCase()] || []).length || !!el.split_by_type;
+    const mqtHasSubs = (lib, el) => !!(lib.varsOf[el.code.toUpperCase()] || []).length || !!el.split_by_type || !!el.piece;
     const mqtClean = t => t.replace(/ (de|em|com) ,/g, ',').replace(/\s+,/g, ',').replace(/,\s*,/g, ',').replace(/\s{2,}/g, ' ').trim();
     function mqtFillFields(t, sp, missing) {
       return t.replace(/\{([^}]+)\}/g, (all, f) => { f = f.trim(); if (sp[f]) return sp[f]; if (!missing.includes(f)) missing.push(f); return `[${f}]`; });
@@ -32020,6 +32047,17 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
         const { code, letter } = keyInfo[full];
         const el = lib.elByCode[code];
         // subtipo do projeto com outra unidade: mede pelo campo dessa unidade
+        if (el.piece && MQT_PIECE[el.piece]) {
+          let got = 0;
+          rs.forEach(r => {
+            const pr = mqtPieceRow(el, r);
+            if (!pr) { issues.noField[full] = { k: full, need: MQT_PIECE[el.piece].need.map(f => MQT_FIELD_LABEL[f]).join(' e ') }; return; }
+            got++;
+            add(el, letter, pr.typeKey, r.b || '', pr.q, 'model', pr.extra);
+          });
+          if (!got) noQty(el, letter);
+          return;
+        }
         const pv = letter && (lib.varsOf[code] || []).find(v => v._proj && v.unit && v.unit !== el.unit && String(v.letter).toUpperCase() === letter);
         const field = pv ? (MQT_UNIT_FIELD[pv.unit] && rs.some(r => r[MQT_UNIT_FIELD[pv.unit]] != null) ? MQT_UNIT_FIELD[pv.unit] : null) : mqtElementField(el, rs);
         if (!field) { issues.noField[full] = { k: full, need: MQT_SOURCES.find(s => s[0] === el.qty_source)?.[1] || el.unit }; noQty(el, letter); return; }
@@ -33834,6 +33872,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
         ['Coberturas', 'Keynote · Tipo · Bloco · Área · Volume', ''],
         ['Janelas e Portas', 'Keynote · Marca de tipo · Tipo · Bloco · Nível · Largura · Altura · Contagem', 'Um artigo por tipo (J1, J2, P1…).'],
         ['Guardas', 'Keynote · Tipo · Bloco · Comprimento', ''],
+        ['Casework (soleiras, peitoris, guarnições)', 'Keynote · Tipo · Bloco · Largura · Altura · Profundidade · Espessura', 'Medidos peça a peça: soleiras e peitoris numa linha por tamanho; guarnições em ml pelo vão (quadro completo ou ombreiras e padieira).'],
         ['Equipamento sanitário', 'Keynote · Marca de tipo · Tipo · Bloco · Contagem', ''],
         ['Modelos genéricos', 'Keynote · Tipo · Bloco · Área · Comprimento · Contagem', 'Usa os campos que fizerem sentido.']
       ];
