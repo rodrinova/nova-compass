@@ -6,6 +6,8 @@
 //       municipal_documents.analysis (analysis_status: a_correr → ok | erro) e a app vai consultando.
 //   client_report { document_id } — a partir da análise, escreve o relatório para o cliente (leigo): linguagem simples,
 //       natural e profissional. Fica em municipal_documents.client_report; a equipa edita na app antes de exportar.
+//   extract { document_id } — lê só esse documento (ofício, informação, parecer, alvará) e devolve os dados para preencher
+//       os formulários da app (n.º, data, NUP, tipo de ofício, prazo de resposta, decisão, alvará). A equipa confirma antes de gravar.
 // Segredos: GEMINI_API_KEY (também GOOGLE_API_KEY…), o mesmo do Enquadramento; GEMINI_MODEL opcional.
 // Acesso: só a equipa (o documento é lido com a sessão de quem pede, pelas regras da base de dados).
 const KEY_NAMES = ["GEMINI_API_KEY", "GOOGLE_API_KEY", "GEMINI_KEY", "GOOGLE_GEMINI_API_KEY", "GOOGLE_AI_API_KEY"];
@@ -210,6 +212,56 @@ async function clientReport(user: string | null, docId: string, deadline: number
   return { report: JSON.parse(g.text), model: g.model };
 }
 
+// ---------- extração dos dados de um documento (para preencher os formulários; a equipa confirma) ----------
+const SCHEMA_EXTRACT = {
+  type: "OBJECT",
+  properties: {
+    tipo_documento: { type: "STRING", enum: ["oficio", "informacao", "parecer", "alvara", "outro"] },
+    titulo: STR,
+    numero: STR,
+    data: STR,
+    nup: STR,
+    requerimento: STR,
+    tipo_pedido: { type: "STRING", enum: ["licenciamento", "alteracao_licenca", "pip", "comunicacao", "prorrogacao_prazo", "prorrogacao_alvara", "alvara", "propriedade_horizontal", "utilizacao", "outro"] },
+    tipo_oficio: { type: "STRING", enum: ["elementos", "audiencia", "parecer_fav", "parecer_nfav", "deferimento", "indeferimento", "informacao", "outro", "nenhum"] },
+    precisa_resposta: { type: "BOOLEAN" },
+    prazo_resposta_data: STR,
+    prazo_resposta_dias: { type: "INTEGER" },
+    prazo_resposta_uteis: { type: "BOOLEAN" },
+    decisao: { type: "STRING", enum: ["nenhuma", "favoravel", "nao_favoravel", "deferido", "indeferido"] },
+    decisao_sobre: { type: "STRING", enum: ["arquitetura", "pip", "licenca", "alteracao", "especialidades", "outro", "nenhuma"] },
+    alvara_numero: STR,
+    alvara_data: STR,
+    obra_fim: STR,
+    obra_meses: { type: "INTEGER" },
+    gestor_nome: STR,
+    gestor_email: STR,
+    resumo: STR,
+  },
+  required: ["tipo_documento", "titulo", "tipo_oficio", "precisa_resposta", "decisao", "decisao_sobre", "resumo"],
+};
+const SYSTEM_EXTRACT = `Lês um documento de uma Câmara Municipal portuguesa (ofício, informação técnica, parecer, alvará ou licença) e extrais os dados para um registo.
+Regras:
+- Só o que está escrito no documento. Se um campo não aparece, deixa-o vazio ("" ou 0). Não inventes números nem datas.
+- Datas em AAAA-MM-DD.
+- numero: o n.º do próprio documento (ofício, informação ou alvará). nup: o número único do processo (ex.: NUP/4308/2026/CMP). requerimento: o n.º do requerimento a que responde (ex.: NUD/20063/2026/CMP).
+- tipo_oficio: elementos = pede elementos ou correções; audiencia = audiência prévia (intenção de indeferir); parecer_fav / parecer_nfav = parecer intermédio (ex.: projeto de arquitetura, PIP); deferimento / indeferimento = decisão final do pedido; informacao = só informa.
+- decisao: favoravel / nao_favoravel para pareceres intermédios (arquitetura, PIP); deferido / indeferido para decisões finais (licença, deliberação final, alteração à licença). decisao_sobre diz a que se refere.
+- precisa_resposta: true quando pede elementos, pronúncia em audiência prévia ou outra resposta. Prazo: a data limite se estiver escrita; senão o n.º de dias e se são úteis.
+- Alvará: alvara_numero, alvara_data, e o prazo da obra (obra_fim se houver data, senão obra_meses).
+- titulo: curto e descritivo (ex.: "Ofício — pedido de elementos ao PIP"). resumo: 1 a 2 frases simples sobre o que o documento diz.`;
+async function extract(user: string | null, docId: string, deadline: number) {
+  const [d] = await restJson(`municipal_documents?id=eq.${docId}&select=*`);
+  if (!d) throw new Error("Documento não encontrado");
+  const uri = await geminiFile(d);
+  const g = await gemini("camara_extract", user, {
+    systemInstruction: { parts: [{ text: SYSTEM_EXTRACT }] },
+    contents: [{ role: "user", parts: [{ file_data: { mime_type: d.mime || "application/pdf", file_uri: uri } }, { text: "Extrai os dados deste documento." }] }],
+    generationConfig: { temperature: 0, responseMimeType: "application/json", responseSchema: SCHEMA_EXTRACT, maxOutputTokens: 2048, thinkingConfig: { thinkingLevel: "low" } },
+  }, 60000, deadline);
+  return { fields: JSON.parse(g.text), model: g.model };
+}
+
 const errCode = (e: unknown) => e instanceof AiError ? e.code : null;
 
 Deno.serve(async (req) => {
@@ -233,6 +285,10 @@ Deno.serve(async (req) => {
       })();
       if (typeof EdgeRuntime !== "undefined") EdgeRuntime.waitUntil(run); else await run;
       return json({ started: true });
+    }
+    if (b.action === "extract") {
+      try { return json(await extract(user, id, deadline)); }
+      catch (e) { const c = errCode(e); if (c === "limit") return json({ error: "limit" }, 429); if (c === "busy") return json({ error: "busy" }, 502); throw e; }
     }
     if (b.action === "client_report") {
       try {

@@ -9,7 +9,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Compass">
 <!-- Versão da app = número do pull request que a publicou; aparece no aviso de atualização -->
-<meta name="app-version" content="258">
+<meta name="app-version" content="259">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <title>NOVA Compass</title>
 <!-- Ícone: o N ameixa com brilho no fundo preto (assets/brand/gerador/render-icons.js) -->
@@ -4806,6 +4806,8 @@
   .mqt-sub-dim .form-input { margin: 0; }
   .mr-rem b { display: block; font-size: 1rem; margin-bottom: 8px; } .mr-rem p { margin: 0 0 12px; line-height: 1.5; color: var(--text-2); }
   /* Câmara: pedidos e tramitação (cada pedido abre e fecha com o seu histórico) */
+  .ai-prop { font-size: .7rem; font-weight: 600; color: var(--accent); background: var(--accent-soft, rgba(0,0,0,.06)); border-radius: 6px; padding: 1px 6px; margin-left: 4px; }
+  .cp-box { border: 1px solid var(--border); border-radius: 10px; padding: 8px 12px; margin-top: 10px; }
   .cm-dl-edit { display: block; margin-top: 2px; font-size: 0.75rem; }
   .cm-legal.off { opacity: .55; }
   .cm-dl-grp + .cm-dl-grp { margin-top: 10px; } .cm-dl-h { font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--text-2); padding: 8px 0 2px; border-bottom: 1px solid var(--border); }
@@ -16759,7 +16761,7 @@ Grant-CsApplicationAccessPolicy -PolicyName "NOVA-Compass" -Global</pre>
     // Ficheiros no bucket privado "camara-docs" (até 5 MB); a tabela municipal_documents guarda tipo, data e n.º.
     // Antes de enviar, a app comprime cada ficheiro sem perder a leitura (ver camDocCompress).
     const CAM_DOC_MAX = 5 * 1048576;
-    const CAM_DOC_KINDS = [['oficio', 'Ofício'], ['informacao', 'Informação'], ['memoria', 'Memória descritiva'], ['parecer', 'Parecer'], ['outro', 'Outro']];
+    const CAM_DOC_KINDS = [['oficio', 'Ofício'], ['informacao', 'Informação'], ['memoria', 'Memória descritiva'], ['parecer', 'Parecer'], ['alvara', 'Alvará / licença'], ['outro', 'Outro']];
     const CAM_DOC_ANALYSABLE = ['oficio', 'informacao', 'parecer'];
     const camDocKindLabel = k => (CAM_DOC_KINDS.find(x => x[0] === k) || CAM_DOC_KINDS.at(-1))[1];
     // tipo «Outro» com nome próprio (ex.: Auto de vistoria)
@@ -17194,8 +17196,32 @@ Grant-CsApplicationAccessPolicy -PolicyName "NOVA-Compass" -Global</pre>
       return R;
     }
 
-    function openCamaraDocModal(project, doc, onSaved, reqId = null) {
+    // ---- Leitura automática de um documento (ofício, informação, parecer, alvará): propõe os campos; a equipa confirma ----
+    async function camDocExtract(doc) {
+      if (devMode) return null;
+      const r = await supabase.functions.invoke('camara-ai', { body: { action: 'extract', document_id: doc.id } });
+      const ej = r.error ? await r.error.context?.json?.().catch(() => null) : null;
+      if (r.error || r.data?.error) throw new Error(ej?.error === 'limit' || r.data?.error === 'limit' ? 'limite de utilização da IA atingido; tenta mais tarde' : ej?.error === 'busy' ? 'o modelo está sobrecarregado; tenta daqui a pouco' : (ej?.error || r.data?.error || r.error?.message));
+      return r.data?.fields || null;
+    }
+    // Propõe, documento a documento, o que foi lido (abre o formulário preenchido; ao gravar passa ao seguinte)
+    async function camDocProposeChain(project, docs, onSaved) {
+      const todo = docs.filter(d => d.kind !== 'memoria' && /pdf|image/.test(String(d.mime || '')));
+      const next = async i => {
+        const d = todo[i]; if (!d) return;
+        showToast(`A ler «${d.title}»…`, { ms: 4000 });
+        let f = null;
+        try { f = await camDocExtract(d); }
+        catch (err) { showToast(`Não consegui ler «${d.title}»: ${err.message}`, { type: 'error' }); return next(i + 1); }
+        if (!f) return next(i + 1);
+        openCamaraDocModal(project, d, () => { onSaved && onSaved(); next(i + 1); }, null, f);
+      };
+      next(0);
+    }
+    const camNormRef = x => String(x || '').replace(/\s+/g, '').toUpperCase();
+    function openCamaraDocModal(project, doc, onSaved, reqId = null, prop = null) {
       const kindSel = (id, cur) => `<select id="${id}" class="form-input">${CAM_DOC_KINDS.map(([k, l]) => `<option value="${k}"${k === cur ? ' selected' : ''}>${l}</option>`).join('')}</select>`;
+      if (doc && prop) return openCamaraDocProposal(project, doc, onSaved, prop);
       if (doc) {
         openQuickModal('Documento da Câmara', `
           <label class="field-label" style="margin-top:0;">Título</label>
@@ -17226,9 +17252,15 @@ Grant-CsApplicationAccessPolicy -PolicyName "NOVA-Compass" -Global</pre>
           <div class="field-hint">${escapeHtml([doc.file_name, fmtFileSize(doc.size_bytes), doc.original_bytes && doc.original_bytes > doc.size_bytes ? 'era ' + fmtFileSize(doc.original_bytes) : null, ataMemberNames[doc.created_by] ? 'carregado por ' + ataMemberNames[doc.created_by] : null].filter(Boolean).join(' · '))}</div>
           <button type="button" id="cd-save" class="primary-btn">Guardar</button>
           <button type="button" id="cd-open" class="secondary-btn">Abrir documento</button>
+          ${doc.kind !== 'memoria' && /pdf|image/.test(String(doc.mime || '')) ? '<button type="button" id="cd-read" class="secondary-btn">Ler o documento e propor os dados</button>' : ''}
           <button type="button" id="cd-del" class="secondary-btn danger-btn">Eliminar</button>
           <div id="cd-msg" class="form-msg"></div>`);
         document.getElementById('cd-open').addEventListener('click', () => openCamaraDoc(doc));
+        document.getElementById('cd-read')?.addEventListener('click', async e => {
+          const b = e.target; b.disabled = true; b.textContent = 'A ler o documento…';
+          try { const f = await camDocExtract(doc); if (!f) throw new Error('sem resposta'); openCamaraDocProposal(project, doc, onSaved, f); }
+          catch (err) { b.disabled = false; b.textContent = 'Ler o documento e propor os dados'; formError('cd-msg', 'Não foi possível ler: ' + err.message); }
+        });
         document.getElementById('cd-kind').addEventListener('change', e => { const o = e.target.value === 'outro'; document.getElementById('cd-other-wrap').hidden = !o; if (o) document.getElementById('cd-other').focus(); document.getElementById('cd-of-wrap').hidden = !camIsLetter({ kind: e.target.value }); });
         document.getElementById('cd-reply').addEventListener('change', e => { document.getElementById('cd-dl-wrap').hidden = e.target.value !== 'precisa'; document.getElementById('cd-rp-wrap').hidden = e.target.value !== 'respondido'; if (e.target.value === 'respondido' && !document.getElementById('cd-rpd').value) document.getElementById('cd-rpd').value = dateKey(new Date()); });
         document.getElementById('cd-save').addEventListener('click', async () => {
@@ -17343,15 +17375,127 @@ Grant-CsApplicationAccessPolicy -PolicyName "NOVA-Compass" -Global</pre>
             it.saved = true; done++;
           }
           closeQuickModal(); onSaved && onSaved();
-          // um ofício novo: oferece logo a análise
-          const toAnalyse = saved.filter(d => CAM_DOC_ANALYSABLE.includes(d.kind)).sort((a, b) => String(b.doc_date || '').localeCompare(String(a.doc_date || ''))).slice(0, 1)[0];
-          showToast(done === 1 ? 'Documento guardado' : `${done} documentos guardados`, toAnalyse
-            ? { ms: 12000, undoLabel: 'Analisar', undo: () => analyseCamaraDoc(project, toAnalyse, onSaved) } : {});
+          showToast(done === 1 ? 'Documento guardado' : `${done} documentos guardados`);
+          // lê cada documento e propõe os dados (n.º, NUP, tipo, prazo, decisão, alvará) para confirmar
+          if (!devMode) camDocProposeChain(project, saved, onSaved);
         } catch (err) {
           btn.disabled = false; btn.textContent = 'Guardar';
           formError('cd-msg', `${done ? `${done} guardado${done > 1 ? 's' : ''}; ` : ''}não foi possível guardar «${todo[done]?.title || ''}»: ${err.message}`);
           if (done) onSaved && (quickModalCloseHook = onSaved);
         }
+      });
+    }
+
+    // Formulário preenchido com o que a leitura propôs. Ao confirmar grava: o documento, o pedido (existente ou novo),
+    // o ponto de situação, e — se houver decisão ou alvará — a fase (aprovação, alvará, prazo da obra).
+    async function openCamaraDocProposal(project, doc, onSaved, f) {
+      const v = x => (x == null || x === 0 || x === '' || x === 'nenhum' || x === 'nenhuma') ? '' : String(x);
+      const iso = x => /^\d{4}-\d{2}-\d{2}$/.test(String(x || '')) ? x : '';
+      const reqs = camReqCache[project.id] || [];
+      let stages = [];
+      try {
+        stages = devMode ? (window.__mockCamStages || MOCK_STAGES).filter(s => s.project_id === project.id)
+          : ((await supabase.from('project_stages').select('*, stage_types(name)').eq('project_id', project.id)).data || []);
+      } catch { stages = []; }
+      const kindOf = s => camaraKind(s.stage_types?.name);
+      const kind = ['oficio', 'informacao', 'parecer', 'alvara', 'outro'].includes(f.tipo_documento) ? f.tipo_documento : doc.kind;
+      const date = iso(f.data) || doc.doc_date || '';
+      // pedido: pelo NUP; senão o do mesmo tipo
+      const nup = v(f.nup), reqKind = v(f.tipo_pedido) || 'outro';
+      const match = (nup && reqs.find(r => camNormRef(r.ref_number) === camNormRef(nup) && (!f.tipo_pedido || r.kind === reqKind)))
+        || (nup && reqs.find(r => camNormRef(r.ref_number) === camNormRef(nup))) || reqs.find(r => r.kind === reqKind) || null;
+      // prazo de resposta
+      let due = iso(f.prazo_resposta_data);
+      if (!due && f.precisa_resposta && Number(f.prazo_resposta_dias) > 0 && date) due = f.prazo_resposta_uteis === false ? addDaysKey(date, Number(f.prazo_resposta_dias)) : addWorkdays(date, Number(f.prazo_resposta_dias));
+      // decisão → estado e fase
+      const dec = v(f.decisao), about = v(f.decisao_sobre);
+      const decSt = { favoravel: 'Parecer favorável', nao_favoravel: 'Parecer não favorável', deferido: 'Deferido', indeferido: 'Indeferido' }[dec] || '';
+      const ofSt = { elementos: 'Pedido de elementos', audiencia: 'Audiência prévia', parecer_fav: 'Parecer favorável', parecer_nfav: 'Parecer não favorável', deferimento: 'Deferido', indeferimento: 'Indeferido' }[f.tipo_oficio] || '';
+      const isAlv = kind === 'alvara' || !!v(f.alvara_numero);
+      const fuSt = isAlv ? 'Alvará emitido' : decSt || ofSt || '';
+      const candStages = stages.filter(s => ['lic', 'pip', 'esp'].includes(kindOf(s)) && !(kindOf(s) !== 'esp' && isRevisionStage(s))).sort((a, b) => (a.stage_order ?? 0) - (b.stage_order ?? 0));
+      const pickStage = () => {
+        const by = k => candStages.filter(s => kindOf(s) === k).slice(-1)[0];
+        if (isAlv) return by('esp') || candStages.find(s => kindOf(s) === 'lic' && s.esp_required === false) || by('lic');
+        if (about === 'pip') return by('pip');
+        if (about === 'licenca' || about === 'especialidades') return by('esp') || by('lic');
+        return by('lic') || by('pip');
+      };
+      const st0 = (dec || isAlv) ? pickStage() : null;
+      const obraFim = iso(f.obra_fim) || (Number(f.obra_meses) > 0 && iso(f.alvara_data || date) ? addMonthsKey(iso(f.alvara_data) || date, Number(f.obra_meses)) : '');
+      const P = ' <span class="ai-prop">proposto</span>';
+      openQuickModal('Confirmar os dados do documento', `
+        <div class="field-hint" style="margin-top:0">Lido automaticamente de «${escapeHtml(doc.file_name || doc.title)}». Confirma ou corrige antes de gravar.${f.resumo ? `<br><i>${escapeHtml(f.resumo)}</i>` : ''}</div>
+        <label class="field-label" for="cp-title">Título${P}</label>
+        <input type="text" id="cp-title" class="form-input" value="${escapeHtml(v(f.titulo) || doc.title || '')}">
+        <div class="form-grid">
+          <div><label class="field-label" for="cp-kind">Tipo${P}</label>${kindSel('cp-kind', kind)}</div>
+          <div><label class="field-label" for="cp-date">Data${P}</label><input type="date" id="cp-date" class="form-input" value="${escapeHtml(date)}"></div>
+        </div>
+        <div class="form-grid">
+          <div><label class="field-label" for="cp-ref">N.º do documento${P}</label><input type="text" id="cp-ref" class="form-input" value="${escapeHtml(v(isAlv ? f.alvara_numero || f.numero : f.numero) || doc.ref_number || '')}"></div>
+          <div><label class="field-label" for="cp-reqno">Requerimento a que responde${P}</label><input type="text" id="cp-reqno" class="form-input" placeholder="NUD/…" value="${escapeHtml(v(f.requerimento))}"></div>
+        </div>
+        <label class="field-label" for="cp-req">Pedido (processo)${P}</label>
+        <select id="cp-req" class="form-input"><option value="">— Sem pedido associado —</option>${reqs.map(r => `<option value="${escapeHtml(r.id)}"${match && r.id === match.id ? ' selected' : ''}>${escapeHtml(r.title + (r.ref_number ? ' · ' + r.ref_number : ''))}</option>`).join('')}
+          <option value="__new"${!match ? ' selected' : ''}>+ Novo pedido: ${escapeHtml(camReqKindLabel(reqKind))}${nup ? ' · ' + escapeHtml(nup) : ''}</option></select>
+        ${nup && !project.municipal_process_code ? `<label class="check-row"><input type="checkbox" id="cp-nup" checked> Guardar ${escapeHtml(nup)} como n.º do processo do projeto</label>` : ''}
+        <div id="cp-of"${['oficio', 'informacao', 'parecer'].includes(kind) ? '' : ' hidden'}>
+          <div class="form-grid">
+            <div><label class="field-label" for="cp-oftype">Tipo de ofício${P}</label><select id="cp-oftype" class="form-input"><option value="">—</option>${CAM_OF_TYPES.map(([k, l]) => `<option value="${k}"${k === f.tipo_oficio ? ' selected' : ''}>${l}</option>`).join('')}</select></div>
+            <div><label class="field-label" for="cp-reply">Resposta${P}</label><select id="cp-reply" class="form-input">${CAM_REPLY.map(([k, l]) => `<option value="${k}"${k === (f.precisa_resposta ? 'precisa' : 'sem') ? ' selected' : ''}>${l}</option>`).join('')}</select></div>
+          </div>
+          <div id="cp-dl-wrap"${f.precisa_resposta ? '' : ' hidden'}><label class="field-label" for="cp-dl">Responder até${P}</label><input type="date" id="cp-dl" class="form-input" value="${escapeHtml(due || '')}">
+            ${!iso(f.prazo_resposta_data) && Number(f.prazo_resposta_dias) > 0 ? `<div class="field-hint">Calculado: ${Number(f.prazo_resposta_dias)} dias ${f.prazo_resposta_uteis === false ? 'seguidos' : 'úteis'} a contar da data do documento. Confirma a data da notificação.</div>` : ''}</div>
+        </div>
+        ${fuSt ? `<label class="check-row"><input type="checkbox" id="cp-fu" checked> Acrescentar ao pedido o ponto de situação <b>${escapeHtml(fuSt)}</b></label>` : ''}
+        ${st0 && (dec || isAlv) ? `<div class="cp-box">
+          <label class="check-row"><input type="checkbox" id="cp-stage-on" checked> Atualizar a fase</label>
+          <select id="cp-stage" class="form-input">${candStages.map(s => `<option value="${escapeHtml(s.id)}"${s.id === st0.id ? ' selected' : ''}>${escapeHtml(phaseName(s))}</option>`).join('')}</select>
+          ${isAlv ? `<div class="form-grid"><div><label class="field-label" for="cp-alv">Alvará emitido a${P}</label><input type="date" id="cp-alv" class="form-input" value="${escapeHtml(iso(f.alvara_data) || date)}"></div>
+            <div><label class="field-label" for="cp-obra">Obra tem de terminar até${P}</label><input type="date" id="cp-obra" class="form-input" value="${escapeHtml(obraFim)}"></div></div>`
+            : `<div class="field-hint">${/^(favoravel|deferido)$/.test(dec) ? `Fica a data da ${dec === 'deferido' ? 'decisão' : 'aprovação'} na fase: o prazo da Câmara fecha e as pausas «à espera da Câmara» terminam.` : 'Fica registado o sentido desfavorável; o prazo da Câmara dá-se por decidido e as pausas «à espera da Câmara» terminam.'}</div>`}
+        </div>` : ''}
+        <label class="field-label" for="cp-notes">Notas <span class="muted">(opcional)</span></label>
+        <textarea id="cp-notes" class="form-input" rows="2">${escapeHtml(doc.notes || v(f.resumo))}</textarea>
+        <button type="button" id="cp-save" class="primary-btn">Confirmar e gravar</button>
+        <div id="cp-msg" class="form-msg"></div>`);
+      const g = id => document.getElementById(id);
+      g('cp-kind').addEventListener('change', e => { g('cp-of').hidden = !['oficio', 'informacao', 'parecer'].includes(e.target.value); });
+      g('cp-reply').addEventListener('change', e => { g('cp-dl-wrap').hidden = e.target.value !== 'precisa'; });
+      g('cp-save').addEventListener('click', async () => {
+        const title = g('cp-title').value.trim(); if (!title) return formError('cp-msg', 'Escreve o título.');
+        const btn = g('cp-save'); btn.disabled = true;
+        try {
+          const me = (await getCurrentMember())?.id ?? null;
+          const dDate = g('cp-date').value || null;
+          // pedido
+          let reqId = g('cp-req').value || null;
+          if (reqId === '__new') {
+            const r = await dbInsert('municipal_requests', { project_id: project.id, kind: reqKind, title: camReqKindLabel(reqKind), ref_number: nup || null, created_by: me }, mockRequests);
+            reqId = r.id; (camReqCache[project.id] ||= []).push(r);
+          }
+          if (g('cp-nup')?.checked) { await dbUpdate('projects', project.id, { municipal_process_code: nup }, MOCK_PROJECTS); project.municipal_process_code = nup; }
+          // documento
+          const k = g('cp-kind').value, letter = camIsLetter({ kind: k }), rs = letter ? g('cp-reply').value : null;
+          const patch = { title, kind: k, doc_date: dDate, ref_number: valOrNull(g('cp-ref').value.trim()), request_id: reqId, notes: valOrNull(g('cp-notes').value.trim()),
+            ...(letter ? { oficio_type: g('cp-oftype').value || null, reply_status: rs, reply_deadline: rs === 'precisa' ? (g('cp-dl').value || null) : null } : {}) };
+          await dbUpdate('municipal_documents', doc.id, patch, mockCamaraDocs); Object.assign(doc, patch);
+          // ponto de situação
+          if (g('cp-fu')?.checked) await dbInsert('municipal_followups', { project_id: project.id, request_id: reqId, followup_date: dDate || dateKey(new Date()), status: fuSt,
+            notes: title, req_number: valOrNull(g('cp-reqno').value.trim()), created_by: me }, mockFollowups);
+          // fase
+          const st = g('cp-stage-on')?.checked && stages.find(s => String(s.id) === g('cp-stage').value);
+          if (st) {
+            const mockSt = window.__mockCamStages || MOCK_STAGES;
+            let sp = null;
+            if (isAlv) sp = { alvara_date: g('cp-alv').value || null, ...(g('cp-obra').value ? { works_deadline: g('cp-obra').value } : {}) };
+            else if (/^(favoravel|deferido)$/.test(dec)) sp = { approval_date: dDate || dateKey(new Date()), ...(st.status === 'review' ? { status: 'done', waiting_on: null } : {}) };
+            if (sp) { await dbUpdate('project_stages', st.id, sp, mockSt); Object.assign(st, sp); }
+            if (!isAlv && dec && !devMode) await supabase.from('project_breaks').update({ end_date: dDate || dateKey(new Date()) }).eq('project_id', project.id).eq('type', 'municipality').lte('start_date', dDate || dateKey(new Date())).is('end_date', null);
+          }
+          closeQuickModal(); showToast('Dados do documento gravados'); onSaved && onSaved();
+        } catch (err) { btn.disabled = false; formError('cp-msg', 'Não foi possível gravar: ' + err.message); }
       });
     }
 

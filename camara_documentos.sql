@@ -93,3 +93,7 @@ alter table public.municipal_requests add column if not exists manager_email tex
 
 -- Requerimentos (NUD) dentro de cada pedido/processo (NUP): n.º do requerimento no ponto de situação
 alter table public.municipal_followups add column if not exists req_number text;
+
+-- Alvarás e licenças como tipo de documento (leitura automática)
+alter table public.municipal_documents drop constraint if exists municipal_documents_kind_check;
+alter table public.municipal_documents add constraint municipal_documents_kind_check check (kind in ('oficio', 'informacao', 'memoria', 'parecer', 'alvara', 'outro'));
