@@ -9,7 +9,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Compass">
 <!-- Versão da app = número do pull request que a publicou; aparece no aviso de atualização -->
-<meta name="app-version" content="256">
+<meta name="app-version" content="257">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <title>NOVA Compass</title>
 <!-- Ícone: o N ameixa com brilho no fundo preto (assets/brand/gerador/render-icons.js) -->
@@ -33979,11 +33979,24 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
       const VERB = '(?:fornecimento|execução|execucao|aplicação|aplicacao|montagem|assentamento|colocação|colocacao|instalação|instalacao|elaboração|elaboracao|construção|construcao|manutenção|manutencao|desmontagem|realização|realizacao)';
       let t = String(text || '').replace(/[\t\r\n]+/g, ' ').trim();
       t = t.replace(new RegExp(`^(?:${VERB}(?:\\s*,\\s*|\\s+e\\s+|\\s+))+(?:de|do|da|dos|das)\\s+`, 'i'), '');
-      t = t.replace(/[,;.]?\s*(?:,\s*)?(?:de acordo com|conforme|segundo)\s+(?:[^,;.]*?)(?:desenhos?|peças|pecas|projet|especifica|indicaç|indicac|caderno|fabricante|fornecedor|recomenda)[\s\S]*$/i, '');
-      t = t.replace(/[,;]?\s*(?:bem como\s+|e\s+)?(?:incluindo\s+)?(?:e\s+)?todos os (?:materiais|trabalhos|acessórios|cortes)[\s\S]*$/i, '');
+      // o fecho («todos os trabalhos…», «de acordo com as especificações…») sai inteiro
+      t = t.replace(/[,;.]?\s*(?:\b(?:bem como|e)\s+)?(?:\bincluindo\s+)?(?:\be\s+)?\btodos os (?:materiais|trabalhos|acessórios|cortes|ferragens)[\s\S]*$/i, '');
+      t = t.replace(/[,;.]?\s*(?:de acordo com|conforme|segundo)\s+(?:[^,;]*?)(?:desenhos?|peças|pecas|projet|especifica|indicaç|indicac|caderno|fabricante|fornecedor|recomenda)[^,;]*[.\s]*$/i, '');
+      // a meio do texto, as remissões («com secção conforme desenho…», «a confirmar mediante amostra», «de acordo com o Projeto Térmico»)
+      // saem só elas: o resto do troço fica; se o troço ficar sem conteúdo («com secção», «assentamento»), sai inteiro
+      const QUAL = /(?:^|\s+)(?:conforme|de acordo com|segundo|a confirmar|a validar|(?:(?:à|a)\s+cor\s+)?a definir|mediante amostra)\b[\s\S]*$/i;
+      t = t.replace(/\([^)]*\b(?:conforme|de acordo com)\b[^)]*\)/gi, '');
+      t = t.split(/,\s+/).map(seg => {
+        if (!QUAL.test(seg)) return seg;
+        const keep = seg.replace(QUAL, '').trim();
+        const words = keep.split(/\s+/).filter(Boolean);
+        return !keep || (!/\d/.test(keep) && (words.length <= 1 || (words.length <= 4 && /^(?:com|em|de|do|da|c\/|e|a)\b/i.test(keep)))) ? '' : keep;
+      }).filter(Boolean).join(', ');
       t = t.replace(/\(\.\.\.\)|\(…\)/g, '');
       t = t.replace(/(?:\s*,)?\s+(?:(?:do|da|de|em|com|c\/)\s+)?(?:tipo\s+)?\{[^}]+\}(?:\s*mm)?/gi, '').replace(/\{[^}]+\}/g, '');
-      t = t.replace(/\s{2,}/g, ' ').replace(/\s+([,;.])/g, '$1').replace(/([,;])\s*([,;])+/g, '$1').replace(/[,;:\s]*(?:\b(?:incluindo|e|com|bem como)\s*)?[,;:.\s]*$/i, '').trim();
+      t = t.replace(/\s{2,}/g, ' ').replace(/\s+([,;.])/g, '$1').replace(/([,;])\s*([,;])+/g, '$1');
+      // nada de pontas soltas no fim («… Inclui», «… incluindo», «… e», «… com»)
+      for (let i = 0; i < 3; i++) t = t.replace(/[,;:.\s]*(?:\b(?:inclui|incluindo|e|com|bem como|em|de|para)\s*)?[,;:.\s]*$/i, '').trim();
       if (!t) t = String(name || '').trim();
       return t.charAt(0).toUpperCase() + t.slice(1);
     }
@@ -33994,7 +34007,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
       const m = t.match(new RegExp(`^\\s*(?:${VERB}(?:\\s*,\\s*|\\s+e\\s+|\\s+))+(?:de|do|da|dos|das)\\s+`, 'i'));
       const a = m ? m[0].length : 0; let b = t.length;
       [/[,;.]?\s*(?:,\s*)?(?:de acordo com|conforme|segundo)\s+(?:[^,;.]*?)(?:desenhos?|peças|pecas|projet|especifica|indicaç|indicac|caderno|fabricante|fornecedor|recomenda)/i,
-       /[,;]?\s*(?:bem como\s+|e\s+)?(?:incluindo\s+)?(?:e\s+)?todos os (?:materiais|trabalhos|acessórios|cortes)/i].forEach(re => { const r = re.exec(t.slice(a)); if (r) b = Math.min(b, a + r.index); });
+       /[,;]?\s*(?:\b(?:bem como|e)\s+)?(?:\bincluindo\s+)?(?:\be\s+)?\btodos os (?:materiais|trabalhos|acessórios|cortes|ferragens)/i].forEach(re => { const r = re.exec(t.slice(a)); if (r) b = Math.min(b, a + r.index); });
       return { pre: t.slice(0, a), core: t.slice(a, b), post: t.slice(b) };
     }
     // Uma linha por capítulo, artigo e subartigo, com o texto automático, os ajustes (biblioteca: kn_text; projeto:
