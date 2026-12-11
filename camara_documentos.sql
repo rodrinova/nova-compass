@@ -90,3 +90,6 @@ alter table public.municipal_documents add column if not exists reply_note text;
 -- Gestor de cada pedido na Câmara
 alter table public.municipal_requests add column if not exists manager_name text;
 alter table public.municipal_requests add column if not exists manager_email text;
+
+-- Requerimentos (NUD) dentro de cada pedido/processo (NUP): n.º do requerimento no ponto de situação
+alter table public.municipal_followups add column if not exists req_number text;
