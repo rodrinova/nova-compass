@@ -9,7 +9,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Compass">
 <!-- Versão da app = número do pull request que a publicou; aparece no aviso de atualização -->
-<meta name="app-version" content="265">
+<meta name="app-version" content="266">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <title>NOVA Compass</title>
 <!-- Ícone: o N ameixa com brilho no fundo preto (assets/brand/gerador/render-icons.js) -->
@@ -31001,7 +31001,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
     // ---------- Artigo novo, só deste projeto (qualquer keynote: TS 01, LL 01…) ----------
     // Fica em mqt_project.custom: { TS01: { name, text, unit, chapter, at } }; as quantidades em manual (como os da biblioteca).
     // O capítulo vem da família do keynote (TS → onde estão os outros TS da biblioteca); sem família conhecida, pergunta.
-    const mqtNewCode = raw => { const m = String(raw || '').trim().replace(/\s+/g, '').match(/^([A-Za-z]{1,6})[-.]?(\d{1,3})$/); if (!m) return null; const f = m[1] === m[1].toLowerCase() ? m[1].toUpperCase() : m[1]; return { code: f + m[2].padStart(2, '0'), fam: f }; };
+    const mqtNewCode = raw => { if (mqtNoKn(String(raw || '').trim())) return { code: String(raw).trim().replace(/\s+/g, '').toUpperCase(), fam: '' }; const m = String(raw || '').trim().replace(/\s+/g, '').match(/^([A-Za-z]{1,6})[-.]?(\d{1,3})$/); if (!m) return null; const f = m[1] === m[1].toLowerCase() ? m[1].toUpperCase() : m[1]; return { code: f + m[2].padStart(2, '0'), fam: f }; };
     function mqtFamilyChapter(lib, cfg, fam) {
       const F = String(fam || '').toUpperCase(), count = {};
       lib.elements.filter(e => !e._custom && (String(e.code).match(MQT_NUM_RE) || [])[1]?.toUpperCase() === F).forEach(e => { count[e.chapter_code] = (count[e.chapter_code] || 0) + 1; });
@@ -31016,10 +31016,10 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
       const man = (code0 && (cfg.manual?.[code0] || cfg.manual?.[code0.toUpperCase()] || cfg.manual?.[mqtFull(code0, '')])) || {};
       const revitN = c => Object.values(mq.issues.unknown || {}).filter(x => mqtNewCode(x.k)?.code.toUpperCase() === String(c).toUpperCase()).reduce((t, x) => t + x.n, 0);
       const chs = lib.chapters;
-      openQuickModal(ex ? `Artigo ${mqtCodeDisp(code0)}` : 'Artigo novo', `
+      openQuickModal(ex ? (mqtNoKn(code0) ? ex.name || 'Artigo sem keynote' : `Artigo ${mqtCodeDisp(code0)}`) : 'Artigo novo', `
         <div class="field-hint" style="margin-top:0">Artigo só deste projeto, que não está na biblioteca (ex.: TS 01 torneira, LL 01 lava-loiça). Com armários (ARM), móveis de casa de banho (MSA) e de cozinha (MCS superior, MCC completo, MCI inferior), vãos (VE, VI) e espelhos (VID), a tabela dos subartigos abre-se por baixo; nas bancadas (TBA) e serralharias (SES) também, mas podes fechá-la com o ✕.</div>
         <div class="mqt-g2">
-          <div><label class="field-label" for="nw-code">Keynote</label><input type="text" class="form-input" id="nw-code" value="${escapeHtml(code0 ? mqtCodeDisp(code0) : '')}" placeholder="TS 01" autocomplete="off"></div>
+          <div><label class="field-label" for="nw-code">Keynote</label><input type="text" class="form-input" id="nw-code" value="${escapeHtml(code0 && !mqtNoKn(code0) ? mqtCodeDisp(code0) : '')}" placeholder="TS 01 · vazio = sem keynote" autocomplete="off"></div>
           <div id="nw-unit-w"><label class="field-label" for="nw-unit">Unidade</label><select class="form-input" id="nw-unit">${MQT_UNITS.map(u => `<option${(ex?.unit || pre?.unit || 'un') === u ? ' selected' : ''}>${u}</option>`).join('')}</select></div>
         </div>
         <label class="field-label" for="nw-ch">Capítulo</label>
@@ -31094,7 +31094,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
       paint();
       setTimeout(() => $(code0 ? 'nw-text' : 'nw-code')?.focus(), 60);
       $('nw-del')?.addEventListener('click', async () => {
-        if (!confirm(`Apagar o artigo ${mqtCodeDisp(code0)} deste MQT?`)) return;
+        if (!confirm(`Apagar o artigo ${mqtNoKn(code0) ? ex?.name || '' : mqtCodeDisp(code0)} deste MQT?`)) return;
         try {
           const c2 = { ...custom }; delete c2[code0]; delete c2[code0.toUpperCase()];
           const manual = { ...(cfg.manual || {}) }; [code0, code0.toUpperCase(), mqtFull(code0, '')].forEach(k => delete manual[k]);
@@ -31104,8 +31104,11 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
       });
       $('nw-save').addEventListener('click', async () => {
         const wantSub = subAfter;
-        const pk = mqtNewCode($('nw-code').value);
-        if (!pk) { formError('nw-msg', 'Escreve o keynote com letras e número, ex.: TS 01.'); return; }
+        // keynote vazio: artigo sem keynote (não está no Revit) — guarda-se com um código interno «_P01», que não se mostra
+        const rawCode = $('nw-code').value.trim();
+        let pk = rawCode ? mqtNewCode(rawCode) : mqtNoKn(code0) ? { code: code0, fam: '' } : null;
+        if (!rawCode && !pk) { let i = 1; while (custom['_P' + String(i).padStart(2, '0')]) i++; pk = { code: '_P' + String(i).padStart(2, '0'), fam: '' }; }
+        if (!pk) { formError('nw-msg', 'Escreve o keynote com letras e número, ex.: TS 01 — ou deixa vazio para um artigo sem keynote.'); return; }
         const C = pk.code.toUpperCase();
         const lel = lib.elByCode[C];
         if (lel && !lel._custom) { formError('nw-msg', `O ${mqtCodeDisp(lel.code)} já existe na biblioteca: acrescenta-o em «Artigo da biblioteca», ou usa outro número.`); return; }
@@ -31144,7 +31147,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
           const patch = { custom: c2, manual, texts };
           if (optOff) { const arm_subs = { ...(cfg.arm_subs || {}) }; [code0, C].filter(Boolean).forEach(c => delete arm_subs[c.toUpperCase()]); patch.arm_subs = arm_subs; }
           await mqtSaveCfg(mqtProjectId, patch);
-          closeQuickModal(); showToast(ex ? 'Artigo guardado' : `${mqtCodeDisp(pk.code)} acrescentado`);
+          closeQuickModal(); showToast(ex ? 'Artigo guardado' : mqtNoKn(pk.code) ? 'Artigo acrescentado (sem keynote)' : `${mqtCodeDisp(pk.code)} acrescentado`);
           await renderMqt();
           if (wantSub && mqtLast?.lib.elByCode[C]) openMqtSubModal(mqtLast.lib, mqtLast.cfg, mqtLast.mq, C);
         } catch (e) { formError('nw-msg', 'Não foi possível guardar: ' + e.message); }
