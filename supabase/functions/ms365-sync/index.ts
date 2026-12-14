@@ -275,7 +275,14 @@ async function syncMember(m: any, wants: Want[], links: any[], keep: Set<string>
     const r: any = await g("GET", url, undefined, { Prefer: `outlook.timezone="UTC"` });
     for (const e of r.value || []) {
       if (e.isCancelled) { res.cancelled++; continue; }
-      if ((e.categories || []).includes(CATEGORY) || ours.has(e.iCalUId)) { res.ours++; continue; }   // o que a app escreveu não volta a entrar
+      if ((e.categories || []).includes(CATEGORY) || ours.has(e.iCalUId)) {   // o que a app escreveu não volta a entrar
+        res.ours++;
+        // evento da app a que alguém juntou um link Teams no Outlook: guarda o link, para a transcrição ser procurada
+        const ju = e.isOnlineMeeting ? e.onlineMeeting?.joinUrl : null;
+        const ol = ju && links.find((x) => x.member_id === m.id && x.ical_uid === e.iCalUId && x.join_url !== ju);
+        if (ol) { ol.join_url = ju; await db.from("ms_event_links").update({ join_url: ju }).eq("member_id", m.id).eq("source_key", ol.source_key); }
+        continue;
+      }
       const priv = e.sensitivity === "private" || e.sensitivity === "confidential";
       rows.push({ member_id: m.id, ms_id: e.id, ical_uid: e.iCalUId, subject: priv ? null : e.subject,
         start_at: e.start.dateTime + "Z", end_at: e.end?.dateTime ? e.end.dateTime + "Z" : null, all_day: !!e.isAllDay,
