@@ -9,7 +9,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Compass">
 <!-- Versão da app = número do pull request que a publicou; aparece no aviso de atualização -->
-<meta name="app-version" content="266">
+<meta name="app-version" content="267">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <title>NOVA Compass</title>
 <!-- Ícone: o N ameixa com brilho no fundo preto (assets/brand/gerador/render-icons.js) -->
@@ -32192,7 +32192,9 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
           const grp = `${mqtFull(pc, pm[2] || '')}${pe?.name ? ' · ' + pe.name : ''}`;
           r = { ...r, k: sfaEl.code, w: null, h: null, _grp: grp, _dim: dim.trim(), _pan: `${grp},${dim}` };
         }
-        else if (sfaEl && /^SFA\d/i.test(String(r.k || '').replace(/\s+/g, ''))) return;
+        // as linhas do próprio sistema que recebe os painéis não contam (mede-se pelos painéis); os outros sistemas de fachada
+        // (ex.: SFA 02, fachada em chapa perfurada) medem-se como um artigo normal, pela área
+        else if (sfaEl && (m => m && 'SFA' + m[1].padStart(2, '0') === sfaEl.code.toUpperCase())(String(r.k || '').replace(/\s+/g, '').match(/^SFA[-.]?(\d{1,3})/i))) return;
         const pk = mqtParseKey(r.k);
         if (!pk) { const g = `${r.c || ''}|${r.t || '(sem tipo)'}`; (issues.noKey[g] ||= { c: r.c, t: r.t, n: 0 }).n++; return; }
         const el = lib.elByCode[pk.code];
