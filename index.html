@@ -9,7 +9,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Compass">
 <!-- Versão da app = número do pull request que a publicou; aparece no aviso de atualização -->
-<meta name="app-version" content="267">
+<meta name="app-version" content="268">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <title>NOVA Compass</title>
 <!-- Ícone: o N ameixa com brilho no fundo preto (assets/brand/gerador/render-icons.js) -->
@@ -31140,7 +31140,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
         const q = {}; document.querySelectorAll('.nw-q').forEach(i => { const v = numOrNull(i.value.replace(/\s/g, '')); if (v) q[i.dataset.b] = v; });
         try {
           const c2 = { ...custom }; if (code0) { delete c2[code0]; delete c2[code0.toUpperCase()]; }
-          c2[C] = { name: $('nw-name').value.trim(), text, unit: $('nw-unit').value, chapter, code: pk.code, at: ex?.at || new Date().toISOString(), ...(optOff ? { nodim: true } : {}), ...(ex?.piece ? { piece: ex.piece } : {}) };
+          c2[C] = { name: $('nw-name').value.trim(), text, unit: $('nw-unit').value, chapter, code: pk.code, at: ex?.at || new Date().toISOString(), ...(optOff ? { nodim: true } : {}), ...(ex?.piece ? { piece: ex.piece } : {}), ...(ex?.norevit ? { norevit: true } : {}) };
           const manual = { ...(cfg.manual || {}) }; if (code0) [code0, code0.toUpperCase(), mqtFull(code0, '')].forEach(k => delete manual[k]);
           manual[C] = q;   // sem quantidade: fica «a considerar» (o Revit pode trazê-la)
           const texts = { ...(cfg.texts || {}) }; if (code0 && ex?.text !== text) delete texts[code0.toUpperCase()];
@@ -32197,6 +32197,8 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
         else if (sfaEl && (m => m && 'SFA' + m[1].padStart(2, '0') === sfaEl.code.toUpperCase())(String(r.k || '').replace(/\s+/g, '').match(/^SFA[-.]?(\d{1,3})/i))) return;
         const pk = mqtParseKey(r.k);
         if (!pk) { const g = `${r.c || ''}|${r.t || '(sem tipo)'}`; (issues.noKey[g] ||= { c: r.c, t: r.t, n: 0 }).n++; return; }
+        // artigo do projeto com a medição à mão por agora (custom[código].norevit): o que vem do Revit não conta
+        if (cfg.custom?.[pk.code]?.norevit) return;
         const el = lib.elByCode[pk.code];
         if (!el || pk.bad) {
           (issues.unknown[r.k] ||= { k: r.k, t: r.t, n: 0 }).n++;
