@@ -9,7 +9,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Compass">
 <!-- Versão da app = número do pull request que a publicou; aparece no aviso de atualização -->
-<meta name="app-version" content="260">
+<meta name="app-version" content="261">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <title>NOVA Compass</title>
 <!-- Ícone: o N ameixa com brilho no fundo preto (assets/brand/gerador/render-icons.js) -->
@@ -32992,7 +32992,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
     }
     // ---------- Procurar no MQT e na biblioteca (como no Excel: «3 de 12», ↑ ↓) ----------
     // Índice feito uma vez por desenho (texto normalizado de cada linha); cada tecla só percorre o índice: instantâneo.
-    // Procura a expressão exata (sem contar acentos, maiúsculas, espaços a mais e pontuação solta); o keynote encontra-se com
+    // Procura a expressão exata, espaços incluídos (sem contar acentos, maiúsculas e espaços repetidos); o keynote encontra-se com
     // ou sem espaço (VE 06 = VE06). No MQT a tabela filtra-se enquanto se escreve: ficam só as linhas que batem, com o capítulo
     // e o artigo a que pertencem.
     // Enter / ↓ seguinte, Shift+Enter / ↑ anterior, Esc limpa; Ctrl/⌘+F vai para a barra.
@@ -33041,7 +33041,8 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
         paintN(); requestAnimationFrame(paintMarks);
       };
       const run = (keepPos) => {
-        const q = mqtFindNorm(input.value).replace(/^[\s.,;:]+|[\s.,;:]+$/g, ''); mqtFindQ[scope] = input.value;
+        // os espaços contam: «eq» encontra tudo o que tem eq; «eq » só o eq seguido de espaço (EQ 01, não «equivalente»)
+        const q0 = normTxt(input.value).replace(/\s+/g, ' '), q = q0.trim() ? q0 : ''; mqtFindQ[scope] = input.value;
         const qc = q.replace(/([a-z]+) (\d)/g, '$1$2'), qs = q.replace(/([a-z]+)(\d)/g, '$1 $2');
         toks = q ? [...new Set([q, qs])] : [];
         hits.forEach(h => h.tr.classList.remove('fd-hit', 'fd-cur'));
