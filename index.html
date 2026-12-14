@@ -9,7 +9,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Compass">
 <!-- Versão da app = número do pull request que a publicou; aparece no aviso de atualização -->
-<meta name="app-version" content="261">
+<meta name="app-version" content="262">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <title>NOVA Compass</title>
 <!-- Ícone: o N ameixa com brilho no fundo preto (assets/brand/gerador/render-icons.js) -->
@@ -5180,6 +5180,9 @@
   .mqt-wx { border: 0; background: none; color: var(--text-3); font-size: 12px; line-height: 1; width: 26px; height: 26px; border-radius: 50%; cursor: pointer; }
   .mqt-wx:hover { background: var(--surface-3); color: var(--text); }
   .mqt-wx:focus-visible { outline: none; box-shadow: var(--focus); }
+  .mqt-ck { transition: opacity .16s ease, transform .16s ease; }
+  .mqt-ck.mqt-ck-out { opacity: 0; transform: translateX(10px); pointer-events: none; }
+  @media (prefers-reduced-motion: reduce) { .mqt-ck { transition: none; } }
   .mqt-warn-back { padding: var(--sp-2) 0 0; font-size: var(--fs-xs); }
   .nw-dimtop { display: flex; align-items: flex-start; gap: var(--sp-2); justify-content: space-between; }
   #nw-dimon { margin-top: var(--sp-2); }
@@ -32714,7 +32717,28 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
       box.querySelectorAll('[data-mqt-arm]').forEach(b => b.addEventListener('click', () => openMqtArmModal(lib, cfg, mq, b.dataset.mqtArm)));
       // avisos: retirar um (fica guardado neste MQT), voltar a mostrar os retirados, editar a linha da variante
       const warnOff = async next => { try { const specs = JSON.parse(JSON.stringify(cfg.specs || {})); if (next && Object.keys(next).length) specs.__warn_off = next; else delete specs.__warn_off; await mqtSaveCfg(mqtProjectId, { specs }); renderMqt(); } catch (e) { showError('guardar os avisos', e); } };
-      box.querySelectorAll('[data-mqt-woff]').forEach(b => b.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); const id = b.dataset.mqtWoff; warnOff({ ...(cfg.specs?.__warn_off || {}), [id]: 1 }); showToast('Aviso retirado', { undo: () => { const n = { ...(cfg.specs?.__warn_off || {}) }; delete n[id]; warnOff(n); } }); }));
+      // Retirar avisos: o aviso desaparece logo (sem redesenhar o MQT) e grava-se em segundo plano; vários seguidos juntam-se
+      // num só «Anular», que os traz todos de volta.
+      const wOff = { ...(cfg.specs?.__warn_off || {}) };
+      let wSaveT = 0, wBurst = [], wBurstT = 0, wToast = null;
+      const wSave = () => { clearTimeout(wSaveT); wSaveT = setTimeout(async () => {
+        try { const specs = JSON.parse(JSON.stringify(cfg.specs || {})); if (Object.keys(wOff).length) specs.__warn_off = { ...wOff }; else delete specs.__warn_off; await mqtSaveCfg(mqtProjectId, { specs }); cfg.specs = specs; }
+        catch (e) { showError('guardar os avisos', e); }
+      }, 600); };
+      const wCount = () => { const d = box.querySelector('details.mqt-warn'); if (!d) return; const n = [...d.querySelectorAll('.mqt-ck')].filter(r => !r.hidden && !r.classList.contains('mqt-ck-out')).length;
+        const b = d.querySelector('summary b'); if (b) b.textContent = `${n} ${n === 1 ? 'aviso' : 'avisos'} do modelo`; if (!n) d.hidden = true; else d.hidden = false; };
+      box.querySelectorAll('[data-mqt-woff]').forEach(b => b.addEventListener('click', e => {
+        e.preventDefault(); e.stopPropagation();
+        const id = b.dataset.mqtWoff, r = b.closest('.mqt-ck'); if (!r || wOff[id]) return;
+        wOff[id] = 1; r.classList.add('mqt-ck-out'); setTimeout(() => { if (r.classList.contains('mqt-ck-out')) r.hidden = true; }, 180);
+        wCount(); wSave(); haptic?.();
+        wBurst.push({ id, r }); clearTimeout(wBurstT); wBurstT = setTimeout(() => { wBurst = []; }, 6000);
+        wToast?.(); const these = wBurst.slice();
+        wToast = showToast(these.length === 1 ? 'Aviso retirado' : `${these.length} avisos retirados`, { ms: 6000, undo: () => {
+          these.forEach(x => { delete wOff[x.id]; x.r.hidden = false; x.r.classList.remove('mqt-ck-out'); });
+          wBurst = []; wToast = null; wCount(); wSave();
+        } });
+      }));
       box.querySelectorAll('[data-mqt-won]').forEach(b => b.addEventListener('click', () => warnOff(null)));
       box.querySelectorAll('[data-mqt-edit]').forEach(b => b.addEventListener('click', () => { const F = b.dataset.mqtEdit.toUpperCase(); const it = Object.values(mq.items).find(i => String(i.full).toUpperCase() === F); if (it) openMqtItemModal(lib, cfg, mq, it, stats); else showToast('Esta linha não está no MQT deste bloco'); }));
       box.querySelectorAll('[data-mqt-new]').forEach(b => b.addEventListener('click', () => openMqtNewArtModal(lib, cfg, mq, b.dataset.mqtNew)));
