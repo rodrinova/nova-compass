@@ -9,7 +9,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Compass">
 <!-- Versão da app = número do pull request que a publicou; aparece no aviso de atualização -->
-<meta name="app-version" content="259">
+<meta name="app-version" content="260">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <title>NOVA Compass</title>
 <!-- Ícone: o N ameixa com brilho no fundo preto (assets/brand/gerador/render-icons.js) -->
@@ -5124,6 +5124,8 @@
   .mqt-find-b:active:not(:disabled) { transform: scale(.92); }
   .mqt-find-b:disabled { opacity: .35; cursor: default; }
   tr.fd-hit > td { background-color: var(--accent-soft); }
+  tr.fd-out { display: none; }
+  .fd-filtering tr.fold-h:not(.fd-out) { display: table-row; }
   tr.fd-cur > td { background-color: color-mix(in srgb, var(--accent) 18%, var(--surface)); }
   tr.fd-cur > td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
   ::highlight(mqt-find) { background-color: color-mix(in srgb, var(--accent) 26%, transparent); color: inherit; }
@@ -32779,7 +32781,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
       if (mtable) mqtAttachFold(mtable, 'p:' + mqtProjectId, box.querySelectorAll('.mqt-sum [data-fold-all]'));
       const fin = document.getElementById('mqt-find');
       if (fin) {
-        if (mtable) mqtAttachFind(fin, { table: mtable, scope: 'p:' + mqtProjectId + ':' + (mqtViewRev || '') + ':' + (mqtBlock ?? ''), rows: [...mtable.querySelectorAll('tbody tr.mqt-it, tbody tr.mqt-ch')], text: tr => tr.textContent });
+        if (mtable) mqtAttachFind(fin, { table: mtable, scope: 'p:' + mqtProjectId + ':' + (mqtViewRev || '') + ':' + (mqtBlock ?? ''), rows: [...mtable.querySelectorAll('tbody tr.mqt-it, tbody tr.mqt-ch')], text: tr => tr.textContent, filter: true });
         else fin.closest('.mqt-find').hidden = true;
       }
       box.querySelectorAll('[data-mqt-na]').forEach(b => b.addEventListener('click', () => mqtToggleNa(cfg, b.dataset.mqtNa, b.dataset.on === '1')));
@@ -32990,13 +32992,15 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
     }
     // ---------- Procurar no MQT e na biblioteca (como no Excel: «3 de 12», ↑ ↓) ----------
     // Índice feito uma vez por desenho (texto normalizado de cada linha); cada tecla só percorre o índice: instantâneo.
-    // Todas as palavras têm de aparecer (por qualquer ordem); o keynote encontra-se com ou sem espaço (VE 06 = VE06).
+    // Procura a expressão exata (sem contar acentos, maiúsculas, espaços a mais e pontuação solta); o keynote encontra-se com
+    // ou sem espaço (VE 06 = VE06). No MQT a tabela filtra-se enquanto se escreve: ficam só as linhas que batem, com o capítulo
+    // e o artigo a que pertencem.
     // Enter / ↓ seguinte, Shift+Enter / ↑ anterior, Esc limpa; Ctrl/⌘+F vai para a barra.
     const mqtFindQ = {};
     const MQT_UP = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 7.5 6 4.5l3 3"/></svg>', MQT_DN = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5 6 7.5l3-3"/></svg>';
     const mqtFindHtml = (id, ph) => `<div class="mqt-find" role="search"><svg class="mqt-find-ic" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.6"/><path d="M10.4 10.4 13.5 13.5"/></svg><input type="text" id="${id}" class="mqt-find-in" placeholder="${escapeHtml(ph)}" autocomplete="off" spellcheck="false" enterkeyhint="search" aria-label="${escapeHtml(ph)}"><span class="mqt-find-n" aria-live="polite"></span><span class="mqt-find-nav"><button type="button" class="mqt-find-b" data-d="-1" aria-label="Resultado anterior" title="Anterior (Shift+Enter)" disabled>${MQT_UP}</button><button type="button" class="mqt-find-b" data-d="1" aria-label="Resultado seguinte" title="Seguinte (Enter)" disabled>${MQT_DN}</button></span></div>`;
     const mqtFindNorm = t => normTxt(t).replace(/\s+/g, ' ').trim();
-    function mqtAttachFind(input, { table, rows, text, scope, onQuery, marks = true }) {
+    function mqtAttachFind(input, { table, rows, text, scope, onQuery, marks = true, filter = false }) {
       const wrap = input.closest('.mqt-find'), out = wrap.querySelector('.mqt-find-n'), btns = wrap.querySelectorAll('.mqt-find-b');
       const idx = rows.map(tr => { const t = mqtFindNorm(text(tr)); return { tr, s: t + ' ' + t.replace(/([a-z]+) (\d)/g, '$1$2') }; });
       let hits = [], cur = -1, toks = [];
@@ -33018,7 +33022,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
         if (!HL) return; clearMarks(); if (!hits.length) return;
         // só as linhas à vista (e um pouco acima/abaixo): o resto realça-se quando lá se chega
         const vh = window.innerHeight, all = [];
-        for (const h of hits) { if (h.tr.classList.contains('fold-h') || h.tr.hidden) continue; const b = h.tr.getBoundingClientRect(); if (b.bottom < -vh * 0.5 || b.top > vh * 1.5) continue; all.push(...markRow(h.tr)); if (all.length > 400) break; }
+        for (const h of hits) { if ((h.tr.classList.contains('fold-h') && !table.classList.contains('fd-filtering')) || h.tr.hidden) continue; const b = h.tr.getBoundingClientRect(); if (b.bottom < -vh * 0.5 || b.top > vh * 1.5) continue; all.push(...markRow(h.tr)); if (all.length > 400) break; }
         CSS.highlights.set('mqt-find', new Highlight(...all));
         if (hits[cur]) CSS.highlights.set('mqt-find-cur', new Highlight(...markRow(hits[cur].tr)));
       };
@@ -33037,12 +33041,27 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
         paintN(); requestAnimationFrame(paintMarks);
       };
       const run = (keepPos) => {
-        const q = mqtFindNorm(input.value); mqtFindQ[scope] = input.value;
-        toks = q ? q.split(' ').filter(Boolean) : [];
+        const q = mqtFindNorm(input.value).replace(/^[\s.,;:]+|[\s.,;:]+$/g, ''); mqtFindQ[scope] = input.value;
+        const qc = q.replace(/([a-z]+) (\d)/g, '$1$2'), qs = q.replace(/([a-z]+)(\d)/g, '$1 $2');
+        toks = q ? [...new Set([q, qs])] : [];
         hits.forEach(h => h.tr.classList.remove('fd-hit', 'fd-cur'));
-        hits = toks.length ? idx.filter(x => toks.every(t => x.s.includes(t))) : [];
+        hits = q ? idx.filter(x => x.s.includes(q) || x.s.includes(qc)) : [];
         onQuery?.(toks, hits);
         hits.forEach(h => h.tr.classList.add('fd-hit'));
+        if (filter) {
+          // filtra a tabela: as linhas que batem, o seu capítulo e o artigo de cada subartigo; um capítulo ou artigo que bate mostra o que tem dentro
+          rows.forEach(tr => tr.classList.toggle('fd-out', !!q));
+          const show = tr => { if (!tr) return; tr.classList.remove('fd-out'); };
+          const isCh = tr => tr.classList.contains('mqt-ch'), isSub = tr => tr.classList.contains('mqt-sub');
+          hits.forEach(({ tr }) => {
+            show(tr);
+            let p = isCh(tr) ? null : tr.previousElementSibling, art = false;
+            while (p) { if (isCh(p)) { show(p); break; } if (!art && isSub(tr) && !isSub(p)) { show(p); art = true; } p = p.previousElementSibling; }
+            if (isCh(tr) || !isSub(tr)) for (let n = tr.nextElementSibling; n && !isCh(n) && (isCh(tr) || isSub(n)); n = n.nextElementSibling) show(n);
+          });
+          // enquanto filtra, os capítulos e artigos fechados abrem-se só à vista (sem mudar o que ficou guardado)
+          table.classList.toggle('fd-filtering', !!q);
+        }
         cur = -1;
         if (hits.length && !keepPos) {
           // o primeiro a partir do que está no ecrã (como no Excel), sem saltar a página enquanto se escreve
