@@ -9,7 +9,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Compass">
 <!-- Versão da app = número do pull request que a publicou; aparece no aviso de atualização -->
-<meta name="app-version" content="262">
+<meta name="app-version" content="263">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <title>NOVA Compass</title>
 <!-- Ícone: o N ameixa com brilho no fundo preto (assets/brand/gerador/render-icons.js) -->
@@ -32658,7 +32658,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
         document.getElementById('mqt-open-new').addEventListener('click', async () => { try { await mqtSaveCfg(mqtProjectId, {}); showToast('MQT aberto'); renderMqt(); } catch (e) { showError('abrir o MQT', e); } });
         return;
       }
-      const tabs = [['mqt', 'MQT', 0], ['keys', 'Keynotes', 0], ['revs', 'Revisões', 0]];
+      const tabs = [['mqt', 'MQT', 0], ['tables', 'Tabelas', 0], ['keys', 'Keynotes', 0], ['revs', 'Revisões', 0]];
       let body = '', acts = '';
       if (mqtTab === 'mqt') {
         const src = viewRev ? viewRev.blocks || {} : Object.fromEntries(Object.entries(working).map(([k, v]) => [k, v.lines]));
@@ -32679,6 +32679,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
           + (!viewRev ? mqtRemovedHtml(cfg) : '');
         box.__mqtExport = { src, keys, revN, draft: !viewRev };
       } else if (mqtTab === 'keys') body = '<div id="kn-wrap"></div>';
+      else if (mqtTab === 'tables') body = mqtTablesHtml(latest, rows);
       else body = mqtRevsHtml(revs, runs, nextN, cnt);
       box.innerHTML = head + `
         ${latest ? `<div class="mqt-meta">Tabelas: carregamento ${latest.version}${latest.label ? ' · ' + escapeHtml(latest.label) : ''} · ${escapeHtml(fmtDayMonth(String(latest.created_at).slice(0, 10)))} · ${mq.keyed} de ${mq.rowsCount} elementos com keynote${!viewRev ? ' · <button type="button" class="text-btn mqt-how-link" id="mqt-how">Como preparar o Revit</button>' : ''}</div>` : ''}
@@ -32690,6 +32691,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
       document.getElementById('mqt-home').addEventListener('click', () => { mqtProjectId = ''; mqtViewRev = null; renderMqt(); });
       box.querySelectorAll('[data-mtab]').forEach(b => b.addEventListener('click', () => { mqtTab = b.dataset.mtab; renderMqt(); }));
       if (mqtTab === 'keys' && box.querySelector('#kn-wrap')) mqtAttachKn(box, lib, cfg, project);
+      if (mqtTab === 'tables') mqtAttachTables(box, lib, runs, cfg, latest, rows);
       document.getElementById('mqt-how')?.addEventListener('click', openMqtHowTo);
       document.getElementById('mqt-add')?.addEventListener('click', e => popMenu(e.currentTarget, [
         { label: 'Artigo da biblioteca', sub: 'Escolhe o keynote e a quantidade', run: () => openMqtManualModal(lib, cfg, mq, null) },
@@ -33656,13 +33658,63 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
         } });
     }
     // ---------- Carregar tabelas ----------
-    async function mqtImportFiles(files, lib, runs, cfg) {
+    // ---------- Tabelas carregadas (as do carregamento em uso): ver, atualizar uma a uma, remover ----------
+    const mqtTKey = f => mqtNormHead(f?.title || String(f?.name || '').replace(/\.[^.]+$/, ''));
+    function mqtRowTKey(r, files) {
+      if (r.s) return r.s;
+      if (files.length === 1) return mqtTKey(files[0]);
+      const f = files.find(x => x.title && x.title === r.c); return f ? mqtTKey(f) : '';
+    }
+    function mqtTablesHtml(latest, rows) {
+      const files = latest?.files || [];
+      const n = {}; rows.forEach(r => { const k = mqtRowTKey(r, files); n[k] = (n[k] || 0) + 1; });
+      const when = f => f.upd ? `atualizada no carregamento ${latest.version}` : f.kept ? `mantida do carregamento ${f.kept}` : `carregamento ${latest.version}`;
+      const list = files.length ? files.map(f => { const k = mqtTKey(f); return `<div class="invoice-row mqt-run" data-mqt-tbl="${escapeHtml(k)}">
+          <span><b>${escapeHtml(f.title || f.name)}</b><br><small>${escapeHtml(f.name || '')} · ${fmtNum(n[k] ?? f.rows ?? 0)} linhas · ${escapeHtml(when(f))}</small></span>
+          <span class="mqt-runacts"><button type="button" class="text-btn" data-mqt-tbl-upd="${escapeHtml(k)}">Atualizar</button><button type="button" class="text-btn danger-text" data-mqt-tbl-del="${escapeHtml(k)}">Remover</button></span>
+        </div>`; }).join('') : '<div class="gantt-empty">Ainda não há tabelas carregadas neste projeto.</div>';
+      return `<div class="gantt-wrap"><div class="card-head"><h2>Tabelas do Revit em uso</h2><button type="button" class="primary-btn toolbar-btn" id="mqt-tbl-add">Carregar tabelas</button></div>
+          ${list}
+          <div class="field-hint">«Atualizar» substitui só essa tabela pelo ficheiro novo exportado do Revit; as outras mantêm-se. «Remover» tira-a do MQT (fica um carregamento novo, por isso pode anular). O histórico dos carregamentos está em Revisões.</div>
+          <input type="file" id="mqt-tbl-file" accept=".txt,.csv,.tsv" hidden><input type="file" id="mqt-tbl-files" accept=".txt,.csv,.tsv" multiple hidden>
+        </div>`;
+    }
+    function mqtAttachTables(box, lib, runs, cfg, latest, rows) {
+      const files = latest?.files || [];
+      const one = box.querySelector('#mqt-tbl-file'), many = box.querySelector('#mqt-tbl-files');
+      let target = null;
+      box.querySelector('#mqt-tbl-add')?.addEventListener('click', () => many.click());
+      many?.addEventListener('change', () => { if (many.files.length) mqtImportFiles([...many.files], lib, runs, cfg); });
+      box.querySelectorAll('[data-mqt-tbl-upd]').forEach(b => b.addEventListener('click', () => { target = b.dataset.mqtTblUpd; one.value = ''; one.click(); }));
+      one?.addEventListener('change', () => { if (one.files.length && target) mqtImportFiles([...one.files], lib, runs, cfg, { replace: files.find(f => mqtTKey(f) === target) }); });
+      box.querySelectorAll('[data-mqt-tbl-del]').forEach(b => b.addEventListener('click', async () => {
+        const k = b.dataset.mqtTblDel, f = files.find(x => mqtTKey(x) === k); if (!f) return;
+        if (!confirm(`Remover a tabela «${f.title || f.name}» do MQT? Os artigos que só vinham dela deixam de ter medição do Revit.`)) return;
+        b.disabled = true;
+        try {
+          const me = await getCurrentMember();
+          const rest = files.filter(x => mqtTKey(x) !== k);
+          const keepRows = rows.filter(r => mqtRowTKey(r, files) !== k).map(r => r.s ? r : { ...r, s: mqtRowTKey(r, files) });
+          const row = { project_id: mqtProjectId, version: (runs[0]?.version || 0) + 1, label: `Removida: ${f.title || f.name}`, files: rest.map(({ upd, ...x }) => ({ ...x, kept: latest.version })), rows: keepRows, created_by: me?.id || null };
+          let newId = null;
+          if (devMode) { newId = 'mrun-' + Date.now(); MOCK_MQT.runs.push({ id: newId, ...row }); }
+          else { const r = await supabase.from('mqt_runs').insert(row).select('id').single(); if (r.error) throw r.error; newId = r.data.id; }
+          haptic?.(); renderMqt();
+          showToast(`Tabela «${f.title || f.name}» removida`, { ms: 8000, undo: async () => {
+            try { if (devMode) MOCK_MQT.runs.splice(MOCK_MQT.runs.findIndex(x => x.id === newId), 1); else await dbDelete('mqt_runs', newId); renderMqt(); }
+            catch (e) { showError('anular', e); }
+          } });
+        } catch (e) { b.disabled = false; showError('remover a tabela', e); }
+      }));
+    }
+    async function mqtImportFiles(files, lib, runs, cfg, opts = {}) {
       const maps = await mqtLoadColMaps().catch(() => ({}));
       const parsed = [];
       for (const f of files) {
         try { const text = mqtDecode(await f.arrayBuffer()); parsed.push({ name: f.name, ...mqtParseWithMaps(text, f.name, maps) }); }
         catch (e) { parsed.push({ name: f.name, rows: [], cols: {}, cells: [], warnings: ['Não consegui ler: ' + e.message] }); }
       }
+      if (opts.replace && parsed.length === 1) { parsed[0].title = opts.replace.title || parsed[0].title; if (!opts.replace.title) parsed[0].name = opts.replace.name; }
       const next = (runs[0]?.version || 0) + 1;
       // Atualização ou tabela nova? Cada tabela reconhece-se pelo título (o nome da tabela do Revit) ou, sem título,
       // pelo nome do ficheiro sem extensão. A que já estava carregada é substituída pela nova versão; as outras
