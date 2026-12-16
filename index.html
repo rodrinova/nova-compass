@@ -9,7 +9,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Compass">
 <!-- Versão da app = número do pull request que a publicou; aparece no aviso de atualização -->
-<meta name="app-version" content="272">
+<meta name="app-version" content="273">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <title>NOVA Compass</title>
 <!-- Ícone: o N ameixa com brilho no fundo preto (assets/brand/gerador/render-icons.js) -->
@@ -33067,7 +33067,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
     // Enter / ↓ seguinte, Shift+Enter / ↑ anterior, Esc limpa; Ctrl/⌘+F vai para a barra.
     const mqtFindQ = {};
     const MQT_UP = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 7.5 6 4.5l3 3"/></svg>', MQT_DN = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5 6 7.5l3-3"/></svg>';
-    const mqtFindHtml = (id, ph) => `<div class="mqt-find" role="search"><svg class="mqt-find-ic" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.6"/><path d="M10.4 10.4 13.5 13.5"/></svg><input type="text" id="${id}" class="mqt-find-in" placeholder="${escapeHtml(ph)}" autocomplete="off" spellcheck="false" enterkeyhint="search" aria-label="${escapeHtml(ph)}"><span class="mqt-find-n" aria-live="polite"></span><span class="mqt-find-nav"><button type="button" class="mqt-find-b" data-d="-1" aria-label="Resultado anterior" title="Anterior (Shift+Enter)" disabled>${MQT_UP}</button><button type="button" class="mqt-find-b" data-d="1" aria-label="Resultado seguinte" title="Seguinte (Enter)" disabled>${MQT_DN}</button></span></div>`;
+    const mqtFindHtml = (id, ph) => `<div class="mqt-find" role="search"><svg class="mqt-find-ic" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.6"/><path d="M10.4 10.4 13.5 13.5"/></svg><input type="text" id="${id}" name="${id}-q-${Date.now()}" class="mqt-find-in" placeholder="${escapeHtml(ph)}" autocomplete="off" autocorrect="off" autocapitalize="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" spellcheck="false" enterkeyhint="search" aria-label="${escapeHtml(ph)}"><span class="mqt-find-n" aria-live="polite"></span><span class="mqt-find-nav"><button type="button" class="mqt-find-b" data-d="-1" aria-label="Resultado anterior" title="Anterior (Shift+Enter)" disabled>${MQT_UP}</button><button type="button" class="mqt-find-b" data-d="1" aria-label="Resultado seguinte" title="Seguinte (Enter)" disabled>${MQT_DN}</button></span></div>`;
     const mqtFindNorm = t => normTxt(t).replace(/\s+/g, ' ').trim();
     function mqtAttachFind(input, { table, rows, text, scope, onQuery, marks = true, filter = false }) {
       const wrap = input.closest('.mqt-find'), out = wrap.querySelector('.mqt-find-n'), btns = wrap.querySelectorAll('.mqt-find-b');
@@ -33120,7 +33120,8 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
         hits.forEach(h => h.tr.classList.add('fd-hit'));
         if (filter) {
           // filtra a tabela: as linhas que batem, o seu capítulo e o artigo de cada subartigo; um capítulo ou artigo que bate mostra o que tem dentro
-          rows.forEach(tr => tr.classList.toggle('fd-out', !!q));
+          // sem resultados não se esconde nada (só o contador diz «Nada»): uma tabela vazia parece um MQT sem artigos
+          rows.forEach(tr => tr.classList.toggle('fd-out', !!q && hits.length > 0));
           const show = tr => { if (!tr) return; tr.classList.remove('fd-out'); };
           const isCh = tr => tr.classList.contains('mqt-ch'), isSub = tr => tr.classList.contains('mqt-sub');
           hits.forEach(({ tr }) => {
@@ -33130,7 +33131,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
             if (isCh(tr) || !isSub(tr)) for (let n = tr.nextElementSibling; n && !isCh(n) && (isCh(tr) || isSub(n)); n = n.nextElementSibling) show(n);
           });
           // enquanto filtra, os capítulos e artigos fechados abrem-se só à vista (sem mudar o que ficou guardado)
-          table.classList.toggle('fd-filtering', !!q);
+          table.classList.toggle('fd-filtering', !!q && hits.length > 0);
         }
         cur = -1;
         if (hits.length && !keepPos) {
@@ -33139,7 +33140,9 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
           go(i, hits[i].tr.getBoundingClientRect().top > window.innerHeight * 0.85 || hits[i].tr.getBoundingClientRect().bottom < top || hits[i].tr.classList.contains('fold-h') || hits[i].tr.hidden);
         } else { paintN(); requestAnimationFrame(paintMarks); }
       };
-      input.addEventListener('input', () => run());
+      // texto posto pelo preenchimento automático do browser ou por extensões (palavras-passe…), sem o utilizador escrever: ignora-se
+      let typed = false; ['keydown', 'paste', 'drop', 'compositionstart', 'pointerdown'].forEach(ev => input.addEventListener(ev, () => { typed = true; }));
+      input.addEventListener('input', () => { if (!typed) { input.value = mqtFindQ[scope] || ''; return; } run(); });
       let scrT = 0; const onScroll = () => { if (!toks.length || !HL) return; clearTimeout(scrT); scrT = setTimeout(() => { if (!input.isConnected) { window.removeEventListener('scroll', onScroll); return; } paintMarks(); }, 120); };
       window.addEventListener('scroll', onScroll, { passive: true });
       input.addEventListener('keydown', e => {
