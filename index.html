@@ -9,7 +9,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Compass">
 <!-- Versão da app = número do pull request que a publicou; aparece no aviso de atualização -->
-<meta name="app-version" content="277">
+<meta name="app-version" content="278">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <title>NOVA Compass</title>
 <!-- Ícone: o N ameixa com brilho no fundo preto (assets/brand/gerador/render-icons.js) -->
@@ -32093,6 +32093,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
     // («…em apainelado de MDF hidrófugo de 19 mm, c/ acabamento folheado a madeira, colado…»), e não solto no fim.
     // Um subartigo com descritivo completo («Fornecimento…») substitui o do artigo.
     // Medidas das peças (guarnições, soleiras…) no subtítulo: «940x2120x360» → «940 × 2120 × 360 mm»
+    const mqtIsDims = t => /^\d+(x\d+){1,2}$/.test(String(t || ''));
     const mqtTypeDisp = t => /^\d+(x\d+){1,2}$/.test(String(t)) ? String(t).split('x').join(' × ') + ' mm' : t;
     function mqtMergeText(artText, subText) {
       const at = String(artText || '').trim(), st = String(subText || '').trim().replace(/[;.]\s*$/, '');
@@ -32128,7 +32129,9 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
           const dr = drafted(a.el) ? 1 : 0;
           const item = (r, lvl, n) => ({ dr, ownNm: (lvl === 1 ? names[EL] : names[r.it.key]) ? 1 : 0, fl: r.it.flag || '', res: r.it.reserved && !r.q ? 1 : 0, t: 'item', lvl, key: r.it.key, ch: c.ch.code, code: a.el.code, nm: (lvl === 1 ? names[EL] || a.el.name : names[r.it.key] || r.it.variant?.label) || '', full: r.it.full, typeKey: r.it.typeKey || '', num: n, text: r.text, unit: r.it.variant?.unit || r.it.el.unit, q: Math.round(r.q * 100) / 100, own: !!r.own, src: src(r.it), miss: r.missing.length ? 1 : 0 });
           // um só subartigo (sem grupo): fica um artigo só, com o keynote do subartigo e os dois descritivos juntos
-          if (a.subs && a.rows.length === 1 && !a.rows[0].it.grp) {
+          // subartigos por medidas (vãos, guarnições…): o artigo cita o keynote e os subartigos são só as medidas, mesmo que haja um só
+          const byDims = a.subs && a.rows.length && a.rows.every(r => mqtIsDims(r.it.typeKey));
+          if (a.subs && a.rows.length === 1 && !a.rows[0].it.grp && !byDims) {
             const r = a.rows[0], st = String(r.text || '').trim().replace(/;\s*$/, '.');
             const l = item(r, 1, artNum);
             l.nm = names[EL] || a.el.name || l.nm;
@@ -32143,7 +32146,12 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
             let gNow = null, gNum = null;
             a.rows.forEach(r => {
               const g = r.it.grp || null;
-              if (!g) { const n = num.sub[r.it.key] ??= `${artNum}.${nextIn(num.sub, artNum)}`; lines.push(item(r, 2, n)); gNow = null; return; }
+              if (!g) {
+                const n = num.sub[r.it.key] ??= `${artNum}.${nextIn(num.sub, artNum)}`, l = item(r, 2, n);
+                // subartigo de medidas: sem repetir a designação do artigo no texto
+                if (mqtIsDims(r.it.typeKey) && String(l.text || '').trim().replace(/[;.]$/, '') === String(names[EL] || a.el.name || '').trim()) l.text = '';
+                lines.push(l); gNow = null; return;
+              }
               if (g !== gNow) { gNow = g; const gk = `${EL}#${g}`; gNum = num.sub[gk] ??= `${artNum}.${nextIn(num.sub, artNum)}`; lines.push({ dr, t: 'grp', lvl: 2, key: gk, ch: c.ch.code, code: a.el.code, nm: '', num: gNum, text: g }); }
               const n = num.sub[r.it.key] ??= `${gNum}.${nextIn(num.sub, gNum)}`; lines.push(item(r, 3, n));
             });
@@ -33234,7 +33242,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
         const val = st ? Math.round(st.med * l.q * 100) / 100 : null;
         return `<tr class="mqt-it ${l.lvl === 3 ? 'mqt-sub mqt-sub3' : l.lvl === 2 ? 'mqt-sub' : 'mqt-art mqt-one'}${cls}${l.miss ? ' miss' : ''}"${dk}${editable && l.st !== 'del' ? ` data-mqt-item="${escapeHtml(l.key)}" tabindex="0"` : ''}>
           <td class="art">${grip}${escapeHtml(l.num)}</td>
-          <td class="ds">${head(l.lvl === 3 ? String(l.typeKey || '').split(' · ')[0] : l.full + (l.typeKey && !String(l.typeKey).startsWith('~') ? ' · ' + mqtTypeDisp(l.typeKey) : ''), l.nm)}<span class="tx">${md(l.text)}</span>${notes(l)}</td>
+          <td class="ds">${head(l.lvl === 3 ? String(l.typeKey || '').split(' · ')[0] : l.lvl === 2 && mqtIsDims(l.typeKey) ? mqtTypeDisp(l.typeKey) : l.full + (l.typeKey && !String(l.typeKey).startsWith('~') ? ' · ' + mqtTypeDisp(l.typeKey) : ''), l.nm)}<span class="tx">${md(l.text)}</span>${notes(l)}</td>
           <td class="un">${escapeHtml(l.unit)}</td>
           <td class="num qt">${l.res ? '<span class="muted">—</span>' : mqtQ(l.q)}</td>
           <td class="num pu">${st ? escapeHtml(fmtEUR(st.med)) : '<span class="muted">—</span>'}</td>
