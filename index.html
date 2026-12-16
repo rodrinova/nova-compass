@@ -9,7 +9,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Compass">
 <!-- Versão da app = número do pull request que a publicou; aparece no aviso de atualização -->
-<meta name="app-version" content="281">
+<meta name="app-version" content="282">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <title>NOVA Compass</title>
 <!-- Ícone: o N ameixa com brilho no fundo preto (assets/brand/gerador/render-icons.js) -->
@@ -31921,6 +31921,9 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
     }
     // Árvore capítulo → artigo → subartigos, só com o que há no bloco (null = tudo junto)
     // ord = ordem própria do projeto (arrastada no MQT): { arts: { capítulo: [keynotes] }, subs: { keynote: [chaves] } }
+    // peças por medidas (painéis, vãos): ordenadas por altura e depois por largura, crescentes
+    const mqtDimOf = t => { const m = String(t || '').match(/(\d+)\s*[x×]\s*(\d+)/); return m ? [Number(m[1]), Number(m[2])] : null; };
+    const mqtDimCmp = (a, b) => { const A = mqtDimOf(a), B = mqtDimOf(b); return A && B ? (A[1] - B[1]) || (A[0] - B[0]) : 0; };
     function mqtTree(lib, mq, block, specs, texts = {}, ord = {}) {
       const q = it => block == null ? it.qty : (it.qb[block] || 0);
       const out = [];
@@ -31932,7 +31935,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
       chs.forEach(ch => {
         const R = mqtFamRank(lib, ch.code);
         const its = Object.values(mq.items).filter(it => (it.ch || it.el.chapter_code) === ch.code && (q(it) > 0 || (it.reserved && !it.qty)))
-          .sort((a, b) => mqtElCmp(R, a.el, b.el) || (vOrd(a) - vOrd(b)) || mqtKeyCmp(a.letter, b.letter) || mqtKeyCmp(a.typeKey, b.typeKey));
+          .sort((a, b) => mqtElCmp(R, a.el, b.el) || (vOrd(a) - vOrd(b)) || mqtKeyCmp(a.letter, b.letter) || mqtKeyCmp(a.grp, b.grp) || mqtDimCmp(a.typeKey, b.typeKey) || mqtKeyCmp(a.typeKey, b.typeKey));
         if (!its.length) return;
         let arts = [];
         its.forEach(it => { let a = arts.find(x => x.el.code === it.el.code); if (!a) arts.push(a = { el: it.el, items: [] }); a.items.push(it); });
