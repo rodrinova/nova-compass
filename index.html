@@ -9,7 +9,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Compass">
 <!-- Versão da app = número do pull request que a publicou; aparece no aviso de atualização -->
-<meta name="app-version" content="274">
+<meta name="app-version" content="275">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <title>NOVA Compass</title>
 <!-- Ícone: o N ameixa com brilho no fundo preto (assets/brand/gerador/render-icons.js) -->
@@ -30739,18 +30739,19 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
     const MQT_FIELD_LABEL = { a: 'Área', v: 'Volume', len: 'Comprimento', n: 'Contagem', p: 'Perímetro', w: 'Largura', h: 'Altura', dp: 'Profundidade', e: 'Espessura' };
     // Medição peça a peça (Casework do Revit), escolhida no projeto (mqt_project.custom[código].piece):
     //  size   — um subartigo por tamanho (largura × profundidade), à unidade (soleiras, peitoris)
-    //  frame4 — guarnição em quadro completo: 2 × (largura + altura) em ml, um subartigo por profundidade × espessura
-    //  frame3 — guarnição de ombreiras e padieira: 2 × altura + largura em ml, idem
-    const MQT_PIECE = { size: { unit: 'un', need: ['w', 'dp'] }, frame4: { unit: 'ml', need: ['w', 'h'] }, frame3: { unit: 'ml', need: ['w', 'h'] } };
+    //  frame4 — guarnição em quadro completo, à unidade: um subartigo por vão (largura × altura)
+    //  frame3 — guarnição de ombreiras e padieira, idem. A profundidade é a do artigo; se as peças tiverem profundidades
+    //           diferentes, entra também no subartigo (largura × altura × profundidade)
+    const MQT_PIECE = { size: { unit: 'un', need: ['w', 'dp'] }, frame4: { unit: 'un', need: ['w', 'h'] }, frame3: { unit: 'un', need: ['w', 'h'] } };
     const mqtMm = v => { const x = Number(v); return Number.isFinite(x) && x > 0 ? Math.round(x > 20 ? x : x * 1000) : null; };
-    function mqtPieceRow(el, r) {
+    function mqtPieceRow(el, r, showD = false) {
       // profundidade e espessura nunca passam de 2 m nem ficam abaixo de 2 mm: abaixo de 2 é metros, acima é mm
       const sm = v => { const x = Number(v); return Number.isFinite(x) && x > 0 ? Math.round(x < 2 ? x * 1000 : x) : null; };
       const W = mqtMm(r.w), H = mqtMm(r.h), D = sm(r.dp), E = sm(r.e), n = r.n || 1;
       if (el.piece === 'size') return W && D ? { q: n, typeKey: `${W}x${D}`, extra: ` — (${W} × ${D}) mm` } : null;
       if (!W || !H) return null;
-      const q = (el.piece === 'frame4' ? 2 * (W + H) : 2 * H + W) / 1000 * n;
-      return { q, typeKey: `${D || 0}x${E || 0}`, extra: D || E ? ` — ${[D ? `prof. ${D} mm` : '', E ? `esp. ${E} mm` : ''].filter(Boolean).join(', ')}` : '' };
+      const d = showD && D;
+      return { q: n, D, typeKey: d ? `${W}x${H}x${D}` : `${W}x${H}`, extra: d ? ` — (${W} × ${H}) mm, prof. ${D} mm` : ` — (${W} × ${H}) mm` };
     }
     const MQT_SRC_FIELD = { area: 'a', volume: 'v', length: 'len', count: 'n', perimeter: 'p' };
     const MQT_UNIT_FIELD = { 'm²': 'a', 'm³': 'v', 'ml': 'len', 'un': 'n' };
@@ -32267,8 +32268,10 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
         // subtipo do projeto com outra unidade: mede pelo campo dessa unidade
         if (el.piece && MQT_PIECE[el.piece]) {
           let got = 0;
+          // profundidades diferentes nas peças: a profundidade entra no subartigo
+          const showD = el.piece !== 'size' && new Set(rs.map(r => mqtPieceRow(el, r)?.D).filter(Boolean)).size > 1;
           rs.forEach(r => {
-            const pr = mqtPieceRow(el, r);
+            const pr = mqtPieceRow(el, r, showD);
             if (!pr) { issues.noField[full] = { k: full, need: MQT_PIECE[el.piece].need.map(f => MQT_FIELD_LABEL[f]).join(' e ') }; return; }
             got++;
             add(el, letter, pr.typeKey, r.b || '', pr.q, 'model', pr.extra);
