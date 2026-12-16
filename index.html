@@ -9,7 +9,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Compass">
 <!-- Versão da app = número do pull request que a publicou; aparece no aviso de atualização -->
-<meta name="app-version" content="287">
+<meta name="app-version" content="288">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <title>NOVA Compass</title>
 <!-- Ícone: o N ameixa com brilho no fundo preto (assets/brand/gerador/render-icons.js) -->
@@ -31967,7 +31967,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
         c.arts.forEach((a, j) => {
           a.art = `${i + 1}.${j + 1}`;
           const EL = a.el.code.toUpperCase(), spEl = specs?.[EL] || {};
-          a.subs = mqtHasSubs(lib, a.el) || a.items.length > 1;
+          a.subs = mqtHasSubs(lib, a.el) || a.items.length > 1 || a.items.some(it => String(it.typeKey || '').startsWith('~'));   // subartigo à mão com medidas: fica sempre como subartigo
           if (a.subs) {
             const ov = own(EL, spEl), at = ov || mqtArticleText(a.el, specs, lib, a.items.map(it => it.variant).filter(Boolean)); a.text = at.text; a.missing = at.missing; a.own = !!ov;
             a.rows = a.items.map((it, k) => { const o = own(it.key, { ...spEl, ...(specs?.[it.full.toUpperCase()] || {}) }); const st = o || mqtSubText(lib, it, specs); return { it, art: `${a.art}.${k + 1}`, q: q(it), text: st.text, missing: st.missing, own: !!o }; });
