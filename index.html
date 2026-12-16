@@ -9,7 +9,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Compass">
 <!-- Versão da app = número do pull request que a publicou; aparece no aviso de atualização -->
-<meta name="app-version" content="273">
+<meta name="app-version" content="274">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <title>NOVA Compass</title>
 <!-- Ícone: o N ameixa com brilho no fundo preto (assets/brand/gerador/render-icons.js) -->
@@ -32088,6 +32088,19 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
     }
     const MQT_GRIP = '<svg viewBox="0 0 10 16" aria-hidden="true"><circle cx="3" cy="3" r="1.3"/><circle cx="7" cy="3" r="1.3"/><circle cx="3" cy="8" r="1.3"/><circle cx="7" cy="8" r="1.3"/><circle cx="3" cy="13" r="1.3"/><circle cx="7" cy="13" r="1.3"/></svg>';
     const mqtNumCmp = (a, b) => { const x = String(a).split('.').map(Number), y = String(b).split('.').map(Number); for (let i = 0; i < Math.max(x.length, y.length); i++) { const d = (x[i] ?? -1) - (y[i] ?? -1); if (d) return d; } return 0; };
+    // Artigo com um só subartigo: o texto do subartigo entra na frase do artigo, logo a seguir à primeira oração
+    // («…em apainelado de MDF hidrófugo de 19 mm, c/ acabamento folheado a madeira, colado…»), e não solto no fim.
+    // Um subartigo com descritivo completo («Fornecimento…») substitui o do artigo.
+    function mqtMergeText(artText, subText) {
+      const at = String(artText || '').trim(), st = String(subText || '').trim().replace(/[;.]\s*$/, '');
+      if (!st) return at;
+      if (!at || /^(fornecimento|execu[cç][aã]o|aplica[cç][aã]o|montagem)\b/i.test(st)) return st.charAt(0).toUpperCase() + st.slice(1) + (/[.]$/.test(st) ? '' : '.');
+      const sub = st.charAt(0).toLowerCase() + st.slice(1);
+      const i = at.indexOf(', ');
+      if (i > 0 && i < 260) return `${at.slice(0, i)}, ${sub}${at.slice(i)}`;
+      const j = at.search(/\.\s*$/);
+      return j > 0 ? `${at.slice(0, j)}, ${sub}.` : `${at}, ${sub}`;
+    }
     function mqtBuildLines(lib, mq, cfg, block, prev, revN) {
       const drafted = el => !!el && !el._custom && (el.text_draft || (lib.varsOf[el.code.toUpperCase()] || []).some(v => v.text_draft));
       const names = cfg.names || {};   // designação própria do projeto: { CÓDIGO: nome } (artigo) / { chave do subartigo: nome }
@@ -32117,7 +32130,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
             const l = item(r, 1, artNum);
             l.nm = names[EL] || a.el.name || l.nm;
             l.ownNm = names[EL] ? 1 : 0;
-            l.text = [String(a.text || '').trim(), st ? st.charAt(0).toUpperCase() + st.slice(1) : ''].filter(Boolean).join(' ');
+            l.text = mqtMergeText(a.text, r.text);
             l.subText = r.text; l.own = !!(a.own || r.own); l.miss = (a.missing.length || r.missing.length) ? 1 : 0;
             if (a.el._ghost) l.fl = l.fl || 'unk';
             lines.push(l);
