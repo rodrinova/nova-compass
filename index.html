@@ -9,7 +9,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Compass">
 <!-- Versão da app = número do pull request que a publicou; aparece no aviso de atualização -->
-<meta name="app-version" content="271">
+<meta name="app-version" content="272">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <title>NOVA Compass</title>
 <!-- Ícone: o N ameixa com brilho no fundo preto (assets/brand/gerador/render-icons.js) -->
@@ -32111,7 +32111,17 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
           const artNum = num.art[NK] ??= `${chNum}.${nextIn(num.art, chNum)}`;
           const dr = drafted(a.el) ? 1 : 0;
           const item = (r, lvl, n) => ({ dr, ownNm: (lvl === 1 ? names[EL] : names[r.it.key]) ? 1 : 0, fl: r.it.flag || '', res: r.it.reserved && !r.q ? 1 : 0, t: 'item', lvl, key: r.it.key, ch: c.ch.code, code: a.el.code, nm: (lvl === 1 ? names[EL] || a.el.name : names[r.it.key] || r.it.variant?.label) || '', full: r.it.full, typeKey: r.it.typeKey || '', num: n, text: r.text, unit: r.it.variant?.unit || r.it.el.unit, q: Math.round(r.q * 100) / 100, own: !!r.own, src: src(r.it), miss: r.missing.length ? 1 : 0 });
-          if (a.subs) {
+          // um só subartigo (sem grupo): fica um artigo só, com o keynote do subartigo e os dois descritivos juntos
+          if (a.subs && a.rows.length === 1 && !a.rows[0].it.grp) {
+            const r = a.rows[0], st = String(r.text || '').trim().replace(/;\s*$/, '.');
+            const l = item(r, 1, artNum);
+            l.nm = names[EL] || a.el.name || l.nm;
+            l.ownNm = names[EL] ? 1 : 0;
+            l.text = [String(a.text || '').trim(), st ? st.charAt(0).toUpperCase() + st.slice(1) : ''].filter(Boolean).join(' ');
+            l.subText = r.text; l.own = !!(a.own || r.own); l.miss = (a.missing.length || r.missing.length) ? 1 : 0;
+            if (a.el._ghost) l.fl = l.fl || 'unk';
+            lines.push(l);
+          } else if (a.subs) {
             lines.push({ dr, ownNm: names[EL] ? 1 : 0, fl: a.el._ghost ? 'unk' : '', t: 'art', key: EL, ch: c.ch.code, code: a.el.code, nm: names[EL] || a.el.name || '', num: artNum, text: a.text, own: !!a.own, miss: a.missing.length ? 1 : 0 });
             // subartigos agrupados (painéis de fachada: tipo de painel → medidas): o grupo é 16.1.1 e as medidas 16.1.1.1…
             let gNow = null, gNum = null;
@@ -32134,13 +32144,15 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
           if (!p) { l.st = 'new'; if (l.t !== 'ch') l.notes.push({ rev: revN, k: 'new' }); return; }
           if (l.t === 'art' && p.text !== l.text) { l.st = 'rev'; l.notes.push({ rev: revN, k: 'txt' }); }
           if (l.t === 'item') {
-            const tc = p.text !== l.text, qc = Math.abs(Number(p.q || 0) - Number(l.q || 0)) > 0.004;
+            const tc = p.text !== l.text && !(l.subText != null && p.text === l.subText), qc = Math.abs(Number(p.q || 0) - Number(l.q || 0)) > 0.004;
             if (tc || qc) { l.st = 'rev'; l.notes.push({ rev: revN, k: tc && qc ? 'both' : tc ? 'txt' : 'q' }); }
           }
         });
         // retirados: ficam nesta revisão (a vermelho, rasurados, quantidade 0) e desaparecem na seguinte
         (prev.lines || []).forEach(p => {
           if (p.st === 'del' || seen.has(p.t + ':' + p.key)) return;
+          // artigo que passou a artigo único com o seu subartigo: não foi retirado
+          if (p.t === 'art' && lines.some(l => l.t === 'item' && l.lvl === 1 && l.subText != null && String(l.code).toUpperCase() === p.key)) return;
           const l = { ...p, st: 'del', notes: [...(p.notes || []).map(n => ({ ...n })), ...(p.t === 'ch' ? [] : [{ rev: revN, k: 'del' }])] };
           if (l.t === 'item') l.q = 0;
           lines.push(l);
