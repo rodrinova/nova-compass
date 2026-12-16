@@ -9,7 +9,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Compass">
 <!-- Versão da app = número do pull request que a publicou; aparece no aviso de atualização -->
-<meta name="app-version" content="286">
+<meta name="app-version" content="287">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <title>NOVA Compass</title>
 <!-- Ícone: o N ameixa com brilho no fundo preto (assets/brand/gerador/render-icons.js) -->
@@ -33276,7 +33276,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
         const marks = () => '';
         const ownWhat = l.own && l.ownNm ? 'designação e descritivo alterados no projeto' : l.ownNm ? 'designação alterada no projeto' : 'descritivo alterado no projeto';
         const ownTag = (l.own || l.ownNm) && l.st !== 'del' ? (editable ? `<button type="button" class="mqt-tag own" data-own-key="${escapeHtml(ownKey)}" data-own-t="${l.own ? 1 : 0}" data-own-n="${l.ownNm ? 1 : 0}" title="Alterado neste projeto · toca para repor o original da biblioteca">${ownWhat}</button>` : `<span class="mqt-tag own">${ownWhat}</span>`) : '';
-        const head = (code, nm) => `<span class="kn"><b class="kc">${mqtNoKn(l.code) ? '' : escapeHtml(code)}</b>${marks()}${nm ? `<span class="nm">${escapeHtml(nm)}</span>` : ''}${ownTag}${tags(l)}</span>`;
+        const head = (code, nm, keep = false) => `<span class="kn"><b class="kc">${mqtNoKn(l.code) && !keep ? '' : escapeHtml(code)}</b>${marks()}${nm ? `<span class="nm">${escapeHtml(nm)}</span>` : ''}${ownTag}${tags(l)}</span>`;
         if (l.t === 'ch') return `<tr class="mqt-ch${cls}" data-foldrow="c:${escapeHtml(l.key)}"${dk}><td class="art">${mqtFoldBtn('c:' + l.key, 'o capítulo ' + l.text)}${reorder ? `<button type="button" class="mqt-grip" aria-label="Mover o capítulo ${escapeHtml(l.text)} (↑ ↓)" title="Arrastar para mudar a ordem dos capítulos neste projeto">${MQT_GRIP}</button>` : ''}${escapeHtml(l.num)}</td><td colspan="4">${escapeHtml(l.text)}</td><td class="num tt">${chSub[l.num] ? escapeHtml(fmtEUR(chSub[l.num])) : ''}</td></tr>`;
         if (l.t === 'art') return `<tr class="mqt-it mqt-art${cls}${l.miss ? ' miss' : ''}"${dk}${editable && l.st !== 'del' ? ` data-mqt-art="${escapeHtml(l.key)}" tabindex="0"` : ''}><td class="art">${mqtFoldBtn('e:' + EL, 'os subartigos de ' + mqtCodeDisp(l.code))}${grip}${escapeHtml(l.num)}</td><td class="ds"${l.area ? '' : ' colspan="5"'}>${head(mqtCodeDisp(l.code), l.nm)}<span class="tx">${md(l.text)}</span>${notes(l)}</td>${l.area ? `<td class="un">m²</td><td class="num qt" title="Área global da fachada, a considerar (tabela de paredes do Revit)">${mqtQ(l.area)}</td><td></td><td></td>` : ''}</tr>`;
         if (l.t === 'grp') return `<tr class="mqt-it mqt-sub mqt-grp${cls}"${dk}><td class="art">${escapeHtml(l.num)}</td><td class="ds" colspan="5"><span class="kn"><b class="kc">${escapeHtml(l.text)}</b></span>${l.desc ? `<span class="tx">${md(l.desc)}</span>` : ''}</td></tr>`;
@@ -33284,7 +33284,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
         const val = st ? Math.round(st.med * l.q * 100) / 100 : null;
         return `<tr class="mqt-it ${l.lvl === 3 ? 'mqt-sub mqt-sub3' : l.lvl === 2 ? 'mqt-sub' : 'mqt-art mqt-one'}${cls}${l.miss ? ' miss' : ''}"${dk}${editable && l.st !== 'del' ? ` data-mqt-item="${escapeHtml(l.key)}" tabindex="0"` : ''}>
           <td class="art">${grip}${escapeHtml(l.num)}</td>
-          <td class="ds">${head(l.lvl === 3 ? mqtSub3Head(l.typeKey) : l.lvl === 2 && mqtIsDims(l.typeKey) ? mqtTypeDisp(l.typeKey) : l.lvl === 2 && String(l.typeKey || '').startsWith('~') ? (/[a-z]$/i.test(String(l.full || '').replace(/\s/g, '').replace(/^[A-Z_]+\d+/i, '')) ? l.full + (l.dh ? ' · ' + l.dh : '') : l.dh) : l.full + (l.typeKey && !String(l.typeKey).startsWith('~') ? ' · ' + mqtTypeDisp(l.typeKey) : ''), l.nm)}<span class="tx">${md(l.text)}</span>${notes(l)}</td>
+          <td class="ds">${head(l.lvl === 3 ? mqtSub3Head(l.typeKey) : l.lvl === 2 && mqtIsDims(l.typeKey) ? mqtTypeDisp(l.typeKey) : l.lvl === 2 && String(l.typeKey || '').startsWith('~') ? (/[a-z]$/i.test(String(l.full || '').replace(/\s/g, '').replace(/^[A-Z_]+\d+/i, '')) ? l.full + (l.dh ? ' · ' + l.dh : '') : l.dh) : l.full + (l.typeKey && !String(l.typeKey).startsWith('~') ? ' · ' + mqtTypeDisp(l.typeKey) : ''), l.nm, l.lvl === 3 || (l.lvl === 2 && (mqtIsDims(l.typeKey) || !!l.dh)))}<span class="tx">${md(l.text)}</span>${notes(l)}</td>
           <td class="un">${escapeHtml(l.unit)}</td>
           <td class="num qt">${l.res ? '<span class="muted">—</span>' : mqtQ(l.q)}</td>
           <td class="num pu">${st ? escapeHtml(fmtEUR(st.med)) : '<span class="muted">—</span>'}</td>
