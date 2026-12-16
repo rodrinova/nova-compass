@@ -9,7 +9,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Compass">
 <!-- Versão da app = número do pull request que a publicou; aparece no aviso de atualização -->
-<meta name="app-version" content="270">
+<meta name="app-version" content="271">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <title>NOVA Compass</title>
 <!-- Ícone: o N ameixa com brilho no fundo preto (assets/brand/gerador/render-icons.js) -->
@@ -11189,6 +11189,7 @@ Grant-CsApplicationAccessPolicy -PolicyName "NOVA-Compass" -Global</pre>
     // Fases sem entrega (acompanhamento contínuo): Assistência Técnica e Adjudicação
     const hasNoDelivery = s => /assist[eê]ncia|adjudica/i.test(s.stage_types?.name || '');
     // Plano do projeto: cada fase começa quando a anterior acaba (a primeira, na adjudicação).
+    // Fase sem lead time: as seguintes esperam pela sua entrega.
     // Atrasos passam para a frente: entregue depois do previsto, a fase seguinte conta a partir da entrega real;
     // ainda por entregar e já fora de prazo, as seguintes deslizam até hoje. Entregas antecipadas não adiantam o plano.
     // Pausas entre fases (after_stage_id): as fases a seguir só começam depois de a pausa acabar
@@ -11222,6 +11223,12 @@ Grant-CsApplicationAccessPolicy -PolicyName "NOVA-Compass" -Global</pre>
             cursor = end;
             if (s.delivery_date && s.delivery_date > end) cursor = s.delivery_date;
             else if (!s.delivery_date && !isStageDone(s) && today > end) cursor = today;
+          } else if (start || cursor) {
+            // Fase sem lead time nem prazo (ex.: levantamento topográfico feito por terceiros): as seguintes só
+            // contam a partir da entrega; enquanto não for entregue, deslizam até hoje
+            const done = s.delivery_date || (isStageDone(s) ? s.end_date : null);
+            const from = done || (isStageDone(s) ? null : today);
+            if (from && (!cursor || from > cursor)) cursor = from;
           }
         }
         placed.filter(b => String(b.after_stage_id) === String(s.id)).forEach(b => {
