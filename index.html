@@ -9,7 +9,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Compass">
 <!-- Versão da app = número do pull request que a publicou; aparece no aviso de atualização -->
-<meta name="app-version" content="278">
+<meta name="app-version" content="279">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <title>NOVA Compass</title>
 <!-- Ícone: o N ameixa com brilho no fundo preto (assets/brand/gerador/render-icons.js) -->
@@ -31629,6 +31629,12 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
       // nomes nativos do Revit com prefixo ou sufixo (ex.: «Área (m²)», «Área do piso», «Area Total»)
       if (/^areas?/.test(n) || n === 'superficie') return 'a';
       if (/^(comprimento|length)/.test(n)) return 'len';
+      // abreviaturas usadas nas tabelas (cabeçalhos em duas linhas: «DIMENSÕES» → «LARG.» / «ALT.»)
+      if (/^larg/.test(n)) return 'w';
+      if (/^alt$|^alt[^a-z]/.test(n)) return 'h';
+      if (/^prof$|^prof[^a-z]/.test(n)) return 'dp';
+      if (/^esp$|^esp[^a-z]/.test(n)) return 'e';
+      if (/^comp$|^comp[^a-z]/.test(n)) return 'len';
       if (/largura|width/.test(n)) return 'w';
       if (/profundidade|depth|desenvolvimento/.test(n)) return 'dp';
       if (/espessura|thickness/.test(n)) return 'e';
@@ -31672,14 +31678,22 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
         hi = cells.findIndex(r => r.some(c => mqtHeadKey(c) === 'k'));
         if (hi >= 0) cells[hi].forEach((h, i) => { const k = mqtHeadKey(h); if (k && cols[k] == null) cols[k] = i; });
       }
+      // cabeçalho em duas linhas (ex.: «DIMENSÕES» por cima de «LARG.» e «ALT.»): a linha seguinte, sem números e com
+      // cabeçalhos conhecidos, completa as colunas e os dados começam depois dela
+      let start = hi + 1;
+      const nx = hi >= 0 ? cells[hi + 1] : null;
+      if (!map && nx && nx.some(c => c) && !nx.some(c => /\d/.test(c)) && nx.some(c => mqtHeadKey(c))) {
+        nx.forEach((h, i) => { const k = mqtHeadKey(h); if (k && cols[k] == null) cols[k] = i; });
+        start = hi + 2;
+      }
       const headUnit = {};
-      if (hi >= 0) Object.entries(cols).forEach(([k, i]) => { const mu = String(cells[hi]?.[i] || '').match(/\((mm|cm|m)[²³23]?\)/i); if (mu) headUnit[k] = mu[1]; });
+      if (hi >= 0) Object.entries(cols).forEach(([k, i]) => { const mu = String((start > hi + 1 && cells[hi + 1]?.[i]) || cells[hi]?.[i] || '').match(/\((mm|cm|m)[²³23]?\)/i); if (mu) headUnit[k] = mu[1]; });
       const title = cells.slice(0, Math.max(0, hi)).map(r => r.filter(Boolean).join(' ')).filter(Boolean)[0] || fileName.replace(/\.[^.]+$/, '');
       const base = { cells, hi, sep, title };
       if (cols.k == null) return { ...base, rows: [], cols, warnings: ['Não encontrei a coluna do keynote. Diz-me onde está cada coisa.'], needsMap: true };
       const numF = ['a', 'v', 'len', 'n', 'p', 'w', 'h', 'dp', 'e'].filter(f => cols[f] != null);
       const rows = [];
-      for (let i = hi + 1; i < cells.length; i++) {
+      for (let i = start; i < cells.length; i++) {
         const r = cells[i];
         if (!r.some(c => c)) continue;
         const first = r.find(c => c) || '';
