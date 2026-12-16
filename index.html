@@ -9,7 +9,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Compass">
 <!-- Versão da app = número do pull request que a publicou; aparece no aviso de atualização -->
-<meta name="app-version" content="283">
+<meta name="app-version" content="284">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <title>NOVA Compass</title>
 <!-- Ícone: o N ameixa com brilho no fundo preto (assets/brand/gerador/render-icons.js) -->
@@ -31356,6 +31356,17 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
     // Subartigos dos armários (mqt_project.arm_subs: { ARM01: [{ id, label, l, p, a, q: { bloco: unidades } }] }):
     // o artigo (3.1) tem o descritivo geral; cada armário é um subartigo (3.1.1, 3.1.2…) com as dimensões e as unidades.
     const mqtArmDim = v => { const n = numOrNull(String(v ?? '').replace(/\s/g, '')); return n ? fmtNum(n) : ''; };
+    // medidas do subartigo à mão no título (como nos painéis e vãos do Revit): largura × altura [× profundidade] mm
+    function mqtArmSubDims(sb) {
+      const mm = v => { const n = numOrNull(String(v ?? '').replace(/\s/g, '').replace(',', '.')); return n ? Math.round(n * 10) : null; };
+      const L = mm(sb.l), A = mm(sb.a), P = mm(sb.p);
+      const d = [L, A, P].filter(Boolean);
+      return d.length ? d.join(' × ') + ' mm' : '';
+    }
+    function mqtArmSubRest(sb) {
+      const f = String(sb.f || '').trim(), func = f ? (/^funcion/i.test(f) ? f : 'funcionamento ' + f.toLowerCase()) : '';
+      return mqtCap([String(sb.label || '').trim(), func].filter(Boolean).join(', '));
+    }
     function mqtArmSubText(sb, code) {
       const d = [['L', sb.l], ['P', sb.p], ['A', sb.a]].filter(([, v]) => mqtArmDim(v)).map(([k, v]) => `${k} ${mqtArmDim(v)}`);
       const dims = d.length ? `${d.join(' × ')} cm` : '';
@@ -32146,7 +32157,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
           const NK = c.ch.code !== a.el.chapter_code ? `${EL}@${c.ch.code}` : EL;
           const artNum = num.art[NK] ??= `${chNum}.${nextIn(num.art, chNum)}`;
           const dr = drafted(a.el) ? 1 : 0;
-          const item = (r, lvl, n) => ({ dr, ownNm: (lvl === 1 ? names[EL] : names[r.it.key]) ? 1 : 0, fl: r.it.flag || '', res: r.it.reserved && !r.q ? 1 : 0, t: 'item', lvl, key: r.it.key, ch: c.ch.code, code: a.el.code, nm: (lvl === 1 ? names[EL] || a.el.name : names[r.it.key] || r.it.variant?.label) || '', full: r.it.full, typeKey: r.it.typeKey || '', num: n, text: r.text, unit: r.it.variant?.unit || r.it.el.unit, q: Math.round(r.q * 100) / 100, own: !!r.own, src: src(r.it), miss: r.missing.length ? 1 : 0 });
+          const item = (r, lvl, n) => ({ dh: r.it.dimHead || '', dr, ownNm: (lvl === 1 ? names[EL] : names[r.it.key]) ? 1 : 0, fl: r.it.flag || '', res: r.it.reserved && !r.q ? 1 : 0, t: 'item', lvl, key: r.it.key, ch: c.ch.code, code: a.el.code, nm: (lvl === 1 ? names[EL] || a.el.name : names[r.it.key] || r.it.variant?.label) || '', full: r.it.full, typeKey: r.it.typeKey || '', num: n, text: r.text, unit: r.it.variant?.unit || r.it.el.unit, q: Math.round(r.q * 100) / 100, own: !!r.own, src: src(r.it), miss: r.missing.length ? 1 : 0 });
           // um só subartigo (sem grupo): fica um artigo só, com o keynote do subartigo e os dois descritivos juntos
           // subartigos por medidas (vãos, guarnições…): o artigo cita o keynote e os subartigos são só as medidas, mesmo que haja um só
           // (vale também para os subartigos à mão dos armários e vãos, com as dimensões: «~001»…)
@@ -32169,7 +32180,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
               if (!g) {
                 const n = num.sub[r.it.key] ??= `${artNum}.${nextIn(num.sub, artNum)}`, l = item(r, 2, n);
                 // subartigo de medidas: sem repetir a designação do artigo no texto
-                if (mqtIsDims(r.it.typeKey) && String(l.text || '').trim().replace(/[;.]$/, '') === String(names[EL] || a.el.name || '').trim()) l.text = '';
+                if ((mqtIsDims(r.it.typeKey) || r.it.dimHead) && String(l.text || '').trim().replace(/[;.]$/, '') === String(names[EL] || a.el.name || '').trim()) l.text = '';
                 lines.push(l); gNow = null; return;
               }
               if (g !== gNow) { gNow = g; const gk = `${EL}#${g}`; gNum = num.sub[gk] ??= `${artNum}.${nextIn(num.sub, artNum)}`; const pc = String(g).split(' · ')[0].replace(/\s+/g, '').toUpperCase(); lines.push({ dr, t: 'grp', lvl: 2, key: gk, ch: c.ch.code, code: a.el.code, nm: '', num: gNum, text: g, desc: cfg.texts?.[pc] ?? lib.elByCode[pc]?.text ?? '' }); }
@@ -32405,10 +32416,11 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
         if (modelQ[el.code.toUpperCase()]) { const h = list.reduce((t, sb) => t + Object.values(sb.q || {}).reduce((u, q) => u + (Number(q) || 0), 0), 0); if (h) overlap(el.code, h); return; }
         list.forEach(sb => {
           // variante (VE 06a, VE 06b…): o mesmo sistema com outro funcionamento, no mesmo artigo
-          const tk = '~' + String(sb.id).padStart(3, '0'), extra = ' — ' + mqtArmSubText(sb, code), lt = String(sb.v || '').toUpperCase();
+          const dh = mqtArmSubDims(sb), rest = mqtArmSubRest(sb);
+          const tk = '~' + String(sb.id).padStart(3, '0'), extra = dh ? (rest ? ' — ' + rest : '') : ' — ' + mqtArmSubText(sb, code), lt = String(sb.v || '').toUpperCase();
           const qs = Object.entries(sb.q || {}).filter(([, q]) => Number(q) > 0);
-          if (!qs.length) { const it = add(el, lt, tk, '', 0, 'manual', extra); it.reserved = true; it.byHand = true; return; }
-          qs.forEach(([b, q]) => { add(el, lt, tk, b, Number(q), 'manual', extra).byHand = true; if (b) blocksSet.add(b); });
+          if (!qs.length) { const it = add(el, lt, tk, '', 0, 'manual', extra); it.reserved = true; it.byHand = true; it.dimHead = dh; return; }
+          qs.forEach(([b, q]) => { const it = add(el, lt, tk, b, Number(q), 'manual', extra); it.byHand = true; it.dimHead = dh; if (b) blocksSet.add(b); });
         });
       });
       // tirados deste MQT (chave do subartigo, ou "@CÓDIGO" para o artigo todo): não entram, mesmo que voltem nas
@@ -33267,7 +33279,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
         const val = st ? Math.round(st.med * l.q * 100) / 100 : null;
         return `<tr class="mqt-it ${l.lvl === 3 ? 'mqt-sub mqt-sub3' : l.lvl === 2 ? 'mqt-sub' : 'mqt-art mqt-one'}${cls}${l.miss ? ' miss' : ''}"${dk}${editable && l.st !== 'del' ? ` data-mqt-item="${escapeHtml(l.key)}" tabindex="0"` : ''}>
           <td class="art">${grip}${escapeHtml(l.num)}</td>
-          <td class="ds">${head(l.lvl === 3 ? mqtSub3Head(l.typeKey) : l.lvl === 2 && mqtIsDims(l.typeKey) ? mqtTypeDisp(l.typeKey) : l.lvl === 2 && String(l.typeKey || '').startsWith('~') && !/[a-z]$/i.test(String(l.full || '').replace(/\s/g, '').replace(/^[A-Z_]+\d+/i, '')) ? '' : l.full + (l.typeKey && !String(l.typeKey).startsWith('~') ? ' · ' + mqtTypeDisp(l.typeKey) : ''), l.nm)}<span class="tx">${md(l.text)}</span>${notes(l)}</td>
+          <td class="ds">${head(l.lvl === 3 ? mqtSub3Head(l.typeKey) : l.lvl === 2 && mqtIsDims(l.typeKey) ? mqtTypeDisp(l.typeKey) : l.lvl === 2 && String(l.typeKey || '').startsWith('~') ? (/[a-z]$/i.test(String(l.full || '').replace(/\s/g, '').replace(/^[A-Z_]+\d+/i, '')) ? l.full + (l.dh ? ' · ' + l.dh : '') : l.dh) : l.full + (l.typeKey && !String(l.typeKey).startsWith('~') ? ' · ' + mqtTypeDisp(l.typeKey) : ''), l.nm)}<span class="tx">${md(l.text)}</span>${notes(l)}</td>
           <td class="un">${escapeHtml(l.unit)}</td>
           <td class="num qt">${l.res ? '<span class="muted">—</span>' : mqtQ(l.q)}</td>
           <td class="num pu">${st ? escapeHtml(fmtEUR(st.med)) : '<span class="muted">—</span>'}</td>
