@@ -9,7 +9,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Compass">
 <!-- Versão da app = número do pull request que a publicou; aparece no aviso de atualização -->
-<meta name="app-version" content="276">
+<meta name="app-version" content="277">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <title>NOVA Compass</title>
 <!-- Ícone: o N ameixa com brilho no fundo preto (assets/brand/gerador/render-icons.js) -->
@@ -32292,8 +32292,12 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
           let typeKey = '', extra = '';
           if (r._pan) { typeKey = r._pan; extra = ` — ${r._dim}`; }
           else if (el.split_by_type) {
-            typeKey = r.tm || r.t || '';
-            if (typeKey) extra = ` — tipo ${typeKey}${r.w != null && r.h != null ? ` (${fmtNum(r.w)} × ${fmtNum(r.h)} m)` : ''}`;
+            // vãos e peças com medidas: um subartigo por largura × altura (da tabela ou do nome do tipo, ex. «800x2100mm…»);
+            // a marca de tipo do Revit (260, 261…) não diz nada a quem lê o MQT
+            const W = mqtMm(r.w), H = mqtMm(r.h), m = String(r.t || '').match(/(\d{3,4})\s*[x×]\s*(\d{3,4})/i);
+            if (W && H) typeKey = `${W}x${H}`;
+            else if (m) typeKey = `${m[1]}x${m[2]}`;
+            else { typeKey = r.tm || r.t || ''; if (typeKey) extra = ` — tipo ${typeKey}`; }
           }
           const it = add(el, letter, typeKey, r.b || '', q, 'model', extra);
           if (r._grp) it.grp = r._grp;
