@@ -9,7 +9,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Compass">
 <!-- Versão da app = número do pull request que a publicou; aparece no aviso de atualização -->
-<meta name="app-version" content="269">
+<meta name="app-version" content="270">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <title>NOVA Compass</title>
 <!-- Ícone: o N ameixa com brilho no fundo preto (assets/brand/gerador/render-icons.js) -->
@@ -30895,7 +30895,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
         if (!c) return;
         const fam = mqtDimFam(C), num = Number(C.replace(/\D/g, '')) || 0;
         const e = fam
-          ? { id: 'custom:' + C, code: C, chapter_code: fam === 'ARM' || !lib.chByCode[c.chapter] ? armCh : c.chapter, name: c.name || MQT_DIM[fam].nome, unit: 'un', qty_source: 'count', text: c.text || c.name || MQT_DIM[fam].nome, split_by_type: true }
+          ? { id: 'custom:' + C, code: C, chapter_code: !lib.chByCode[c.chapter] ? armCh : c.chapter, name: c.name || MQT_DIM[fam].nome, unit: 'un', qty_source: 'count', text: c.text || c.name || MQT_DIM[fam].nome, split_by_type: true }
           // outros artigos: o capítulo escolhido; a medição do Revit (se houver) pela unidade
           : { id: 'custom:' + C, code: c.code || C, chapter_code: lib.chByCode[c.chapter] ? c.chapter : armCh, name: c.name || '', unit: c.unit || 'un', qty_source: 'manual', text: c.text || c.name || '', split_by_type: false };
         Object.assign(e, { waste_pct: 0, derive_from: [], active: true, sort_order: 90000 + num, _custom: true, _at: c.at || '' });
@@ -31125,7 +31125,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
           if (!keep.length && !revitN(C)) { formError('nw-msg', 'Acrescenta pelo menos um subartigo na tabela (as dimensões e as unidades).'); st.focus(); return; }
           try {
             const c2 = { ...custom }; if (code0) { delete c2[code0]; delete c2[code0.toUpperCase()]; }
-            c2[C] = { name: $('nw-name').value.trim() || D.nome, text, from: $('nw-base')?.value || null, at: ex?.at || new Date().toISOString(), ...(fam !== 'ARM' ? { chapter } : {}) };
+            c2[C] = { name: $('nw-name').value.trim() || D.nome, text, from: $('nw-base')?.value || null, at: ex?.at || new Date().toISOString(), ...(fam !== 'ARM' ? { chapter } : ex?.chapter ? { chapter: ex.chapter } : {}) };
             const manual = { ...(cfg.manual || {}) }; [code0, C].filter(Boolean).forEach(c => { delete manual[c]; delete manual[c.toUpperCase()]; delete manual[mqtFull(c, '')]; });
             const arm_subs = { ...(cfg.arm_subs || {}) }; if (code0) delete arm_subs[code0.toUpperCase()]; arm_subs[C] = keep;
             await mqtSaveCfg(mqtProjectId, { custom: c2, manual, arm_subs });
@@ -31525,7 +31525,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
           const chapter = $('arm-ch')?.value || null;
           if (FAM !== 'ARM' && !chapter) { formError('arm-msg', `Em que capítulo fica este ${D.um}? Escolhe-o acima.`); $('arm-ch').focus(); return; }
           if (code !== code0) delete c2[code0];
-          c2[code] = { name: custom[code0]?.name || pre?.name || D.nome, text, from: $('arm-base')?.value || null, at: custom[code0]?.at || new Date().toISOString() };
+          c2[code] = { name: custom[code0]?.name || pre?.name || D.nome, text, from: $('arm-base')?.value || null, at: custom[code0]?.at || new Date().toISOString(), ...(custom[code0]?.chapter ? { chapter: custom[code0].chapter } : {}) };
           if (chapter) c2[code].chapter = chapter;
           if (custom[code0]?.text !== text) { delete texts[code0]; delete texts[code]; }
         }
