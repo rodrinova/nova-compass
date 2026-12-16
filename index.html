@@ -9,7 +9,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Compass">
 <!-- Versão da app = número do pull request que a publicou; aparece no aviso de atualização -->
-<meta name="app-version" content="291">
+<meta name="app-version" content="292">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <title>NOVA Compass</title>
 <!-- Ícone: o N ameixa com brilho no fundo preto (assets/brand/gerador/render-icons.js) -->
@@ -30930,7 +30930,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
         const e = fam
           ? { id: 'custom:' + C, code: C, chapter_code: !lib.chByCode[c.chapter] ? armCh : c.chapter, name: c.name || MQT_DIM[fam].nome, unit: 'un', qty_source: 'count', text: c.text || c.name || MQT_DIM[fam].nome, split_by_type: true }
           // outros artigos: o capítulo escolhido; a medição do Revit (se houver) pela unidade
-          : { id: 'custom:' + C, code: c.code || C, chapter_code: lib.chByCode[c.chapter] ? c.chapter : armCh, name: c.name || '', unit: c.unit || 'un', qty_source: 'manual', text: c.text || c.name || '', split_by_type: false };
+          : { id: 'custom:' + C, code: c.code || C, chapter_code: lib.chByCode[c.chapter] ? c.chapter : armCh, name: c.name || '', unit: c.unit || 'un', qty_source: 'manual', text: c.text || c.name || '', split_by_type: false, ...(Array.isArray(c.group) && c.group.length ? { group: c.group.map(k => String(k).replace(/\s+/g, '').toUpperCase()) } : {}) };
         Object.assign(e, { waste_pct: 0, derive_from: [], active: true, sort_order: 90000 + num, _custom: true, _at: c.at || '' });
         if (pc && !fam) Object.assign(e, { piece: pc, unit: MQT_PIECE[pc].unit });
         lib.elements.push(e); lib.elByCode[C] = e;
@@ -31980,13 +31980,18 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
       // ordem própria dos capítulos neste projeto (arrastada no MQT); os que faltam seguem a biblioteca
       let chs = ord?.chs?.length ? [...lib.chapters].sort((a, b) => byList(ord.chs, a.code) - byList(ord.chs, b.code)) : lib.chapters;
       if (Object.values(mq.items).some(it => (it.ch || it.el.chapter_code) === MQT_GHOST_CH)) chs = [...chs, MQT_GHOST_CHAPTER];
+      // artigo do projeto que junta subartigos de outros keynotes (custom.group: ['REVE01G', 'REVE01H']): os do Revit
+      // ficam com o keynote e a medição; o artigo dá o descritivo geral e o capítulo
+      const gTo = {}; lib.elements.forEach(e => (e.group || []).forEach(k => { gTo[k] = e; }));
+      const tgt = it => gTo[String(it.full || '').replace(/\s+/g, '').toUpperCase()] || null;
+      const elOf = it => tgt(it) || it.el;
       chs.forEach(ch => {
         const R = mqtFamRank(lib, ch.code);
-        const its = Object.values(mq.items).filter(it => (it.ch || it.el.chapter_code) === ch.code && (q(it) > 0 || (it.reserved && !it.qty)))
-          .sort((a, b) => mqtElCmp(R, a.el, b.el) || (vOrd(a) - vOrd(b)) || mqtKeyCmp(a.letter, b.letter) || mqtKeyCmp(a.grp, b.grp) || mqtDimCmp(a.typeKey, b.typeKey) || mqtKeyCmp(a.typeKey, b.typeKey));
+        const its = Object.values(mq.items).filter(it => ((tgt(it) ? tgt(it).chapter_code : null) || it.ch || it.el.chapter_code) === ch.code && (q(it) > 0 || (it.reserved && !it.qty)) && !(it.el.group && it.reserved && !it.qty))
+          .sort((a, b) => mqtElCmp(R, elOf(a), elOf(b)) || (vOrd(a) - vOrd(b)) || mqtKeyCmp(a.letter, b.letter) || mqtKeyCmp(a.grp, b.grp) || mqtDimCmp(a.typeKey, b.typeKey) || mqtKeyCmp(a.typeKey, b.typeKey));
         if (!its.length) return;
         let arts = [];
-        its.forEach(it => { let a = arts.find(x => x.el.code === it.el.code); if (!a) arts.push(a = { el: it.el, items: [] }); a.items.push(it); });
+        its.forEach(it => { const E = elOf(it); let a = arts.find(x => x.el.code === E.code); if (!a) arts.push(a = { el: E, items: [] }); a.items.push(it); });
         const oa = ord?.arts?.[ch.code];
         if (oa) arts = mqtMergeOrd(arts, oa.map(k => String(k).toUpperCase()), a => a.el.code.toUpperCase());
         arts.forEach(a => { const os = ord?.subs?.[a.el.code.toUpperCase()]; if (os) a.items.sort((x, y) => byList(os, x.key) - byList(os, y.key)); });
@@ -31999,7 +32004,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
         c.arts.forEach((a, j) => {
           a.art = `${i + 1}.${j + 1}`;
           const EL = a.el.code.toUpperCase(), spEl = specs?.[EL] || {};
-          a.subs = mqtHasSubs(lib, a.el) || a.items.length > 1 || a.items.some(it => String(it.typeKey || '').startsWith('~'));   // subartigo à mão com medidas: fica sempre como subartigo
+          a.subs = mqtHasSubs(lib, a.el) || a.items.length > 1 || !!a.el.group || a.items.some(it => String(it.typeKey || '').startsWith('~'));   // subartigo à mão com medidas: fica sempre como subartigo
           if (a.subs) {
             const ov = own(EL, spEl), at = ov || mqtArticleText(a.el, specs, lib, a.items.map(it => it.variant).filter(Boolean)); a.text = at.text; a.missing = at.missing; a.own = !!ov;
             a.rows = a.items.map((it, k) => { const o = own(it.key, { ...spEl, ...(specs?.[it.full.toUpperCase()] || {}) }); const st = o || mqtSubText(lib, it, specs); return { it, art: `${a.art}.${k + 1}`, q: q(it), text: st.text, missing: st.missing, own: !!o }; });
@@ -33436,7 +33441,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
         const val = st ? Math.round(st.med * l.q * 100) / 100 : null;
         return `<tr class="mqt-it ${l.lvl === 3 ? 'mqt-sub mqt-sub3' : l.lvl === 2 ? 'mqt-sub' : 'mqt-art mqt-one'}${cls}${l.miss ? ' miss' : ''}"${dk}${editable && l.st !== 'del' ? ` data-mqt-item="${escapeHtml(l.key)}" tabindex="0"` : ''}>
           <td class="art">${grip}${escapeHtml(l.num)}</td>
-          <td class="ds">${head(l.lvl === 3 ? mqtSub3Head(l.typeKey) : l.lvl === 2 && mqtIsDims(l.typeKey) ? mqtTypeDisp(l.typeKey) : l.lvl === 2 && String(l.typeKey || '').startsWith('~') ? (/[a-z]$/i.test(String(l.full || '').replace(/\s/g, '').replace(/^[A-Z_]+\d+/i, '')) ? l.full + (l.dh ? ' · ' + l.dh : '') : l.dh) : l.full + (l.typeKey && !String(l.typeKey).startsWith('~') ? ' · ' + mqtTypeDisp(l.typeKey) : ''), l.nm, l.lvl === 3 || (l.lvl === 2 && (mqtIsDims(l.typeKey) || !!l.dh)))}<span class="tx">${md(l.text)}</span>${notes(l)}</td>
+          <td class="ds">${head(l.lvl === 3 ? mqtSub3Head(l.typeKey) : l.lvl === 2 && mqtIsDims(l.typeKey) ? mqtTypeDisp(l.typeKey) : l.lvl === 2 && String(l.typeKey || '').startsWith('~') ? (/[a-z]$/i.test(String(l.full || '').replace(/\s/g, '').replace(/^[A-Z_]+\d+/i, '')) ? l.full + (l.dh ? ' · ' + l.dh : '') : l.dh) : l.full + (l.typeKey && !String(l.typeKey).startsWith('~') ? ' · ' + mqtTypeDisp(l.typeKey) : ''), l.nm, l.lvl === 3 || (l.lvl === 2 && (mqtIsDims(l.typeKey) || !!l.dh || !mqtNoKn(String(l.full || '').trim()))))}<span class="tx">${md(l.text)}</span>${notes(l)}</td>
           <td class="un">${escapeHtml(l.unit)}</td>
           <td class="num qt">${l.res ? '<span class="muted">—</span>' : mqtQ(l.q)}</td>
           <td class="num pu">${st ? escapeHtml(fmtEUR(st.med)) : '<span class="muted">—</span>'}</td>
