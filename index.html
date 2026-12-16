@@ -9,7 +9,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Compass">
 <!-- Versão da app = número do pull request que a publicou; aparece no aviso de atualização -->
-<meta name="app-version" content="289">
+<meta name="app-version" content="290">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <title>NOVA Compass</title>
 <!-- Ícone: o N ameixa com brilho no fundo preto (assets/brand/gerador/render-icons.js) -->
@@ -32941,7 +32941,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
       // eventos
       document.getElementById('mqt-home').addEventListener('click', () => { mqtProjectId = ''; mqtViewRev = null; renderMqt(); });
       box.querySelectorAll('[data-mtab]').forEach(b => b.addEventListener('click', () => { mqtTab = b.dataset.mtab; renderMqt(); }));
-      if (mqtTab === 'keys' && box.querySelector('#kn-wrap')) mqtAttachKn(box, lib, cfg, project);
+      if (mqtTab === 'keys' && box.querySelector('#kn-wrap')) mqtAttachKn(box, lib, cfg, project, null, mqtKnOnly(mq));
       if (mqtTab === 'tables') mqtAttachTables(box, lib, runs, cfg, latest, rows);
       document.getElementById('mqt-how')?.addEventListener('click', openMqtHowTo);
       document.getElementById('mqt-add')?.addEventListener('click', e => popMenu(e.currentTarget, [
@@ -34526,7 +34526,13 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
     // mqt_project.kn_texts) e o que vale (projeto › biblioteca › automático). O subartigo parte do texto do artigo e
     // acrescenta o que o distingue (o descritivo da variante, ou a designação).
     const MQT_KN_SKIP = new Set(['01', '02', '03']);
-    function mqtKnRows(lib, cfg = null) {
+    // o que está no MQT do projeto (artigos e subartigos com quantidade, ou reservados): para a página de keynotes do projeto
+    const mqtKnOnly = mq => { const o = new Set(); Object.values(mq?.items || {}).forEach(it => { if (!(it.qty > 0 || it.reserved)) return; o.add(String(it.el.code).replace(/\s+/g, '').toUpperCase()); if (it.full) o.add(String(it.full).replace(/\s+/g, '').toUpperCase()); }); return o; };
+    // only (no projeto): Set de chaves sem espaços, em maiúsculas (artigos e subartigos que estão no MQT) — só esses entram
+    // Num projeto, o texto ajustado na biblioteca não vale para o artigo cujo descritivo/designação foi alterado no projeto:
+    // aí o automático parte do descritivo do projeto.
+    function mqtKnRows(lib, cfg = null, only = null) {
+      const inMqt = k => !only || only.has(String(k).replace(/\s+/g, '').toUpperCase());
       const clean = s => String(s || '').replace(/[\t\r\n]+/g, ' ').replace(/\s{2,}/g, ' ').trim();
       const texts = cfg?.texts || {}, names = cfg?.names || {}, specs = cfg?.specs || {}, kt = cfg?.kn_texts || {};
       const fill = (t, sp) => String(t || '').replace(/\{([^}]+)\}/g, (all, f) => sp?.[f.trim()] || all);
@@ -34537,20 +34543,24 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
         // 01 Trabalhos preparatórios, 02 Demolições e 03 Movimento de terras não vão para os keynotes do Revit
         if (MQT_KN_SKIP.has(String(ch.code))) return;
         const els = lib.elements.filter(e => e.chapter_code === ch.code && e.active !== false && !e._ghost && !mqtNoKn(e.code)).sort((a, b) => (a._custom ? 1 : 0) - (b._custom ? 1 : 0) || a.sort_order - b.sort_order || mqtKeyCmp(a.code, b.code));
-        if (!els.length) return;
+        if (!els.some(e => inMqt(e.code))) return;
         rows.push({ t: 'ch', key: ch.code, text: clean(ch.name) });
         els.forEach(e => {
+          if (!inMqt(e.code)) return;
           const EL = e.code.toUpperCase(), nm = names[EL] || e.name, desc = clean(fill(texts[EL] ?? e.text, specs[EL]));
-          const r = { t: 'el', key: mqtCodeDisp(e.code), id: EL, el: e, nm, desc, auto: clean(mqtKeynoteText(desc, nm)), lib: e._custom ? null : (e.kn_text || null), proj: kt[EL] ?? null, custom: !!e._custom, parent: ch.code };
+          const projEl = !!cfg && (texts[EL] != null || names[EL] != null);   // alterado neste projeto
+          const r = { t: 'el', key: mqtCodeDisp(e.code), id: EL, el: e, nm, desc, auto: clean(mqtKeynoteText(desc, nm)), lib: e._custom || projEl ? null : (e.kn_text || null), proj: kt[EL] ?? null, custom: !!e._custom, parent: ch.code };
           rows.push(r);
           (lib.varsOf[EL] || []).forEach(v => {
-            const k = mqtFull(e.code, v.letter), id = k.toUpperCase(), vd = clean(fill(v.text, { ...(specs[EL] || {}), ...(specs[id] || {}) }));
+            const k = mqtFull(e.code, v.letter), id = k.toUpperCase(); if (!inMqt(id)) return;
+            const vd = clean(fill(texts[id] ?? v.text, { ...(specs[EL] || {}), ...(specs[id] || {}) }));
             const extra = lowFirst(vd ? mqtKeynoteText(vd, '') : (names[id] || mqtVarLabel(v)));
-            rows.push({ t: 'var', key: k, id, v, el: e, nm: names[id] || mqtVarLabel(v), desc: vd || mqtVarLabel(v), base: r, extra, lib: v.kn_text || null, proj: kt[id] ?? null, custom: !!e._custom, parent: mqtCodeDisp(e.code) });
+            const projV = projEl || (!!cfg && (texts[id] != null || names[id] != null));
+            rows.push({ t: 'var', key: k, id, v, el: e, nm: names[id] || mqtVarLabel(v), desc: vd || mqtVarLabel(v), base: r, extra, lib: projV ? null : (v.kn_text || null), proj: kt[id] ?? null, custom: !!e._custom, parent: mqtCodeDisp(e.code) });
           });
           // vãos só do projeto: uma linha por variante (VE 06a, VE 06b…)
           [...new Map((cfg?.arm_subs?.[EL] || []).filter(sb => sb.v).map(sb => [String(sb.v).toLowerCase(), sb])).values()].forEach(sb => {
-            const k = `${mqtCodeDisp(e.code)}${String(sb.v).toLowerCase()}`;
+            const k = `${mqtCodeDisp(e.code)}${String(sb.v).toLowerCase()}`; if (!inMqt(k)) return;
             rows.push({ t: 'var', key: k, id: k.toUpperCase(), el: e, nm: sb.label || '', desc: [sb.label, sb.f].filter(Boolean).join(', '), base: r, extra: [sb.label, sb.f].filter(Boolean).join(', '), lib: null, proj: kt[k.toUpperCase()] ?? null, custom: true, parent: mqtCodeDisp(e.code) });
           });
         });
@@ -34608,12 +34618,12 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
           ${rows.map((r, i) => r.t === 'ch' ? `<tr class="kn-ch"><td colspan="3"><b>${escapeHtml(r.key)}</b> · ${escapeHtml(r.text)}</td></tr>` : `<tr class="kn-row kn-${r.t} kn-s-${st(r)[0]}" data-i="${i}">
             <td class="kn-k">${escapeHtml(r.key)}</td>
             <td class="kn-t"><textarea class="kn-in" rows="${Math.min(6, Math.ceil(String(r.prop ?? r.eff).length / 64) + 1)}" aria-label="Texto do keynote ${escapeHtml(r.key)}">${escapeHtml(r.prop ?? r.eff)}</textarea>
-              <div class="kn-meta"><span class="kn-st">${st(r)[1]}</span>${r.prop != null ? '<button type="button" class="text-btn" data-kn-accept>Aceitar</button><button type="button" class="text-btn" data-kn-reject>Recusar</button>' : (r.proj != null || r.lib != null) ? '<button type="button" class="text-btn" data-kn-reset>Repor automático</button>' : ''}${r.custom ? '<span class="muted">· só deste projeto</span>' : ''}</div></td>
+              <div class="kn-meta"><span class="kn-st">${st(r)[1]}</span>${r.prop != null ? '<button type="button" class="text-btn" data-kn-accept>Aceitar</button><button type="button" class="text-btn" data-kn-reject>Recusar</button>' : (project ? r.proj != null : (r.proj != null || r.lib != null)) ? '<button type="button" class="text-btn" data-kn-reset>Repor automático</button>' : ''}${r.custom ? '<span class="muted">· só deste projeto</span>' : ''}</div></td>
             <td class="kn-d">${descHtml(r)}</td></tr>`).join('')}
           </tbody></table></div>`;
     }
-    function mqtAttachKn(box, lib, cfg, project, rerender) {
-      let rows = mqtKnRows(lib, cfg), scope = 'lib';
+    function mqtAttachKn(box, lib, cfg, project, rerender, only = null) {
+      let rows = mqtKnRows(lib, cfg, only), scope = 'lib';
       const paint = () => { const y = window.scrollY; box.querySelector('#kn-wrap').innerHTML = mqtKnHtml(rows, { project }); window.scrollTo(0, y); wire(); };
       const save = async (r, val) => {
         const v = String(val || '').trim();
@@ -34628,7 +34638,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
           cfg.kn_texts = kt; await mqtSaveCfg(mqtProjectId, { kn_texts: kt });
         }
       };
-      const refresh = () => { const props = Object.fromEntries(rows.filter(r => r.prop != null).map(r => [r.id, r.prop])); rows = mqtKnRows(lib, cfg); rows.forEach(r => { if (props[r.id] != null && props[r.id] !== r.eff) r.prop = props[r.id]; }); paint(); };
+      const refresh = () => { const props = Object.fromEntries(rows.filter(r => r.prop != null).map(r => [r.id, r.prop])); rows = mqtKnRows(lib, cfg, only); rows.forEach(r => { if (props[r.id] != null && props[r.id] !== r.eff) r.prop = props[r.id]; }); paint(); };
       const commit = async (r, v) => { try { delete r.prop; await save(r, v); showToast('Texto do keynote guardado'); refresh(); } catch (e) { showError('guardar o keynote', e); } };
       const capFirst = x => x ? x.charAt(0).toUpperCase() + x.slice(1) : x;
       const lowFirst = x => x && !/^[A-ZÀ-Ý]{2}/.test(x) ? x.charAt(0).toLowerCase() + x.slice(1) : x;
@@ -34665,7 +34675,8 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
           const r = rows[Number(tr.dataset.i)], ta = tr.querySelector('.kn-in');
           ta.addEventListener('change', () => commit(r, ta.value));
           tr.querySelector('[data-kn-reset]')?.addEventListener('click', async () => {
-            try { if (project && r.proj != null) { const kt = { ...(cfg.kn_texts || {}) }; delete kt[r.id]; cfg.kn_texts = kt; await mqtSaveCfg(mqtProjectId, { kn_texts: kt }); } else await save({ ...r, custom: false }, ''); refresh(); }
+            // no projeto só tira o ajuste do projeto (volta ao automático, feito do descritivo do projeto); a biblioteca não muda
+            try { if (project) { if (r.proj != null) { const kt = { ...(cfg.kn_texts || {}) }; delete kt[r.id]; cfg.kn_texts = kt; await mqtSaveCfg(mqtProjectId, { kn_texts: kt }); } } else await save({ ...r, custom: false }, ''); refresh(); }
             catch (e) { showError('repor o keynote', e); }
           });
           tr.querySelector('[data-kn-accept]')?.addEventListener('click', async () => { try { const v = ta.value; delete r.prop; await save(r, v); refresh(); } catch (e) { showError('guardar o keynote', e); } });
