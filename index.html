@@ -9,7 +9,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Compass">
 <!-- Versão da app = número do pull request que a publicou; aparece no aviso de atualização -->
-<meta name="app-version" content="282">
+<meta name="app-version" content="283">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <title>NOVA Compass</title>
 <!-- Ícone: o N ameixa com brilho no fundo preto (assets/brand/gerador/render-icons.js) -->
@@ -32149,7 +32149,8 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
           const item = (r, lvl, n) => ({ dr, ownNm: (lvl === 1 ? names[EL] : names[r.it.key]) ? 1 : 0, fl: r.it.flag || '', res: r.it.reserved && !r.q ? 1 : 0, t: 'item', lvl, key: r.it.key, ch: c.ch.code, code: a.el.code, nm: (lvl === 1 ? names[EL] || a.el.name : names[r.it.key] || r.it.variant?.label) || '', full: r.it.full, typeKey: r.it.typeKey || '', num: n, text: r.text, unit: r.it.variant?.unit || r.it.el.unit, q: Math.round(r.q * 100) / 100, own: !!r.own, src: src(r.it), miss: r.missing.length ? 1 : 0 });
           // um só subartigo (sem grupo): fica um artigo só, com o keynote do subartigo e os dois descritivos juntos
           // subartigos por medidas (vãos, guarnições…): o artigo cita o keynote e os subartigos são só as medidas, mesmo que haja um só
-          const byDims = a.subs && a.rows.length && a.rows.every(r => mqtIsDims(r.it.typeKey));
+          // (vale também para os subartigos à mão dos armários e vãos, com as dimensões: «~001»…)
+          const byDims = a.subs && a.rows.length && a.rows.every(r => mqtIsDims(r.it.typeKey) || String(r.it.typeKey || '').startsWith('~'));
           if (a.subs && a.rows.length === 1 && !a.rows[0].it.grp && !byDims) {
             const r = a.rows[0], st = String(r.text || '').trim().replace(/;\s*$/, '.');
             const l = item(r, 1, artNum);
@@ -33266,7 +33267,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
         const val = st ? Math.round(st.med * l.q * 100) / 100 : null;
         return `<tr class="mqt-it ${l.lvl === 3 ? 'mqt-sub mqt-sub3' : l.lvl === 2 ? 'mqt-sub' : 'mqt-art mqt-one'}${cls}${l.miss ? ' miss' : ''}"${dk}${editable && l.st !== 'del' ? ` data-mqt-item="${escapeHtml(l.key)}" tabindex="0"` : ''}>
           <td class="art">${grip}${escapeHtml(l.num)}</td>
-          <td class="ds">${head(l.lvl === 3 ? mqtSub3Head(l.typeKey) : l.lvl === 2 && mqtIsDims(l.typeKey) ? mqtTypeDisp(l.typeKey) : l.full + (l.typeKey && !String(l.typeKey).startsWith('~') ? ' · ' + mqtTypeDisp(l.typeKey) : ''), l.nm)}<span class="tx">${md(l.text)}</span>${notes(l)}</td>
+          <td class="ds">${head(l.lvl === 3 ? mqtSub3Head(l.typeKey) : l.lvl === 2 && mqtIsDims(l.typeKey) ? mqtTypeDisp(l.typeKey) : l.lvl === 2 && String(l.typeKey || '').startsWith('~') && !/[a-z]$/i.test(String(l.full || '').replace(/\s/g, '').replace(/^[A-Z_]+\d+/i, '')) ? '' : l.full + (l.typeKey && !String(l.typeKey).startsWith('~') ? ' · ' + mqtTypeDisp(l.typeKey) : ''), l.nm)}<span class="tx">${md(l.text)}</span>${notes(l)}</td>
           <td class="un">${escapeHtml(l.unit)}</td>
           <td class="num qt">${l.res ? '<span class="muted">—</span>' : mqtQ(l.q)}</td>
           <td class="num pu">${st ? escapeHtml(fmtEUR(st.med)) : '<span class="muted">—</span>'}</td>
