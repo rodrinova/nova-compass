@@ -9,7 +9,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Compass">
 <!-- Versão da app = número do pull request que a publicou; aparece no aviso de atualização -->
-<meta name="app-version" content="280">
+<meta name="app-version" content="281">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <title>NOVA Compass</title>
 <!-- Ícone: o N ameixa com brilho no fundo preto (assets/brand/gerador/render-icons.js) -->
@@ -32107,6 +32107,8 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
     // («…em apainelado de MDF hidrófugo de 19 mm, c/ acabamento folheado a madeira, colado…»), e não solto no fim.
     // Um subartigo com descritivo completo («Fornecimento…») substitui o do artigo.
     // Medidas das peças (guarnições, soleiras…) no subtítulo: «940x2120x360» → «940 × 2120 × 360 mm»
+    // sub-subartigo (medidas dentro de um subartigo, ex.: painéis da fachada cortina): só as medidas, o keynote já está no subartigo
+    const mqtSub3Head = t => { const s = String(t || ''), i = s.lastIndexOf(','); return i >= 0 ? s.slice(i + 1).trim() : s.split(' · ')[0]; };
     const mqtIsDims = t => /^\d+(x\d+){1,2}$/.test(String(t || ''));
     const mqtTypeDisp = t => /^\d+(x\d+){1,2}$/.test(String(t)) ? String(t).split('x').join(' × ') + ' mm' : t;
     function mqtMergeText(artText, subText) {
@@ -32167,7 +32169,9 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
                 lines.push(l); gNow = null; return;
               }
               if (g !== gNow) { gNow = g; const gk = `${EL}#${g}`; gNum = num.sub[gk] ??= `${artNum}.${nextIn(num.sub, artNum)}`; const pc = String(g).split(' · ')[0].replace(/\s+/g, '').toUpperCase(); lines.push({ dr, t: 'grp', lvl: 2, key: gk, ch: c.ch.code, code: a.el.code, nm: '', num: gNum, text: g, desc: cfg.texts?.[pc] ?? lib.elByCode[pc]?.text ?? '' }); }
-              const n = num.sub[r.it.key] ??= `${gNum}.${nextIn(num.sub, gNum)}`; lines.push(item(r, 3, n));
+              const n = num.sub[r.it.key] ??= `${gNum}.${nextIn(num.sub, gNum)}`, l3 = item(r, 3, n);
+              if (String(l3.text || '').trim().replace(/[;.]$/, '') === String(names[EL] || a.el.name || '').trim()) l3.text = '';
+              lines.push(l3);
             });
           } else lines.push(item(a.rows[0], 1, artNum));
         });
@@ -32236,7 +32240,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
         return has(cfg.texts) || has(cfg.names);
       };
       const sfaEl = lib.elements.filter(e => /^SFA\d/i.test(e.code) && e.active !== false).sort((a, b) => (a._custom ? 1 : 0) - (b._custom ? 1 : 0) || (Number(a.sort_order) || 0) - (Number(b.sort_order) || 0))[0] || null;
-      // área global da fachada cortina, mostrada no artigo SFA: a da tabela de paredes (o próprio sistema); sem ela, a soma dos painéis
+      // área global da fachada cortina, mostrada no artigo SFA: só a da tabela de paredes do Revit (o próprio sistema)
       let sfaArea = 0, sfaWall = 0;
       rows.forEach(r => {
         // fachada cortina (como no MQT de referência): o artigo é o sistema (SFA) e cada tipo de painel (PAN 01, PAN 02…) é um
@@ -32315,7 +32319,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
           if (q == null) { issues.noField[full] = { k: full, need: MQT_FIELD_LABEL[field] || 'Largura e altura' }; return; }
           got++;
           let typeKey = '', extra = '';
-          if (r._pan) { typeKey = r._pan; extra = ` — ${r._dim}`; }
+          if (r._pan) { typeKey = r._pan; extra = ''; }   // as medidas ficam no título do sub-subartigo
           else if (el.split_by_type) {
             // vãos e peças com medidas: um subartigo por largura × altura (da tabela ou do nome do tipo, ex. «800x2100mm…»);
             // a marca de tipo do Revit (260, 261…) não diz nada a quem lê o MQT
@@ -32442,7 +32446,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
       });
       chapters.forEach((c, i) => { c.num = i + 1; });
       const present = new Set(Object.values(items).filter(it => it.qty > 0 || it.reserved).map(it => it.full.toUpperCase()));
-      return { chapters, cols, blocks, items, issues, present, rowsCount: rows.length, keyed: Object.values(byKey).reduce((t, r) => t + r.length, 0), sfaArea: sfaEl && (sfaWall || sfaArea) ? { code: sfaEl.code.toUpperCase(), a: Math.round((sfaWall || sfaArea) * 100) / 100 } : null };
+      return { chapters, cols, blocks, items, issues, present, rowsCount: rows.length, keyed: Object.values(byKey).reduce((t, r) => t + r.length, 0), sfaArea: sfaEl && sfaWall ? { code: sfaEl.code.toUpperCase(), a: Math.round(sfaWall * 100) / 100 } : null };
     }
     // "Não te esqueças": elementos típicos e regras
     function mqtChecks(lib, mq, na = {}) {
@@ -33259,7 +33263,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
         const val = st ? Math.round(st.med * l.q * 100) / 100 : null;
         return `<tr class="mqt-it ${l.lvl === 3 ? 'mqt-sub mqt-sub3' : l.lvl === 2 ? 'mqt-sub' : 'mqt-art mqt-one'}${cls}${l.miss ? ' miss' : ''}"${dk}${editable && l.st !== 'del' ? ` data-mqt-item="${escapeHtml(l.key)}" tabindex="0"` : ''}>
           <td class="art">${grip}${escapeHtml(l.num)}</td>
-          <td class="ds">${head(l.lvl === 3 ? String(l.typeKey || '').split(' · ')[0] : l.lvl === 2 && mqtIsDims(l.typeKey) ? mqtTypeDisp(l.typeKey) : l.full + (l.typeKey && !String(l.typeKey).startsWith('~') ? ' · ' + mqtTypeDisp(l.typeKey) : ''), l.nm)}<span class="tx">${md(l.text)}</span>${notes(l)}</td>
+          <td class="ds">${head(l.lvl === 3 ? mqtSub3Head(l.typeKey) : l.lvl === 2 && mqtIsDims(l.typeKey) ? mqtTypeDisp(l.typeKey) : l.full + (l.typeKey && !String(l.typeKey).startsWith('~') ? ' · ' + mqtTypeDisp(l.typeKey) : ''), l.nm)}<span class="tx">${md(l.text)}</span>${notes(l)}</td>
           <td class="un">${escapeHtml(l.unit)}</td>
           <td class="num qt">${l.res ? '<span class="muted">—</span>' : mqtQ(l.q)}</td>
           <td class="num pu">${st ? escapeHtml(fmtEUR(st.med)) : '<span class="muted">—</span>'}</td>
