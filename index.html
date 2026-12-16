@@ -9,7 +9,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Compass">
 <!-- Versão da app = número do pull request que a publicou; aparece no aviso de atualização -->
-<meta name="app-version" content="288">
+<meta name="app-version" content="289">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <title>NOVA Compass</title>
 <!-- Ícone: o N ameixa com brilho no fundo preto (assets/brand/gerador/render-icons.js) -->
@@ -4745,6 +4745,18 @@
   .mqt-table .kc { font-size: var(--fs-xs); color: var(--accent); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; letter-spacing: .01em; }
   .mqt-table .nm { font-size: var(--fs-md); font-weight: var(--fw-semibold); color: var(--text); letter-spacing: -.005em; }
   .mqt-table .tx { color: var(--text-2); max-width: 78ch; display: block; }
+  .mqt-table tr.mqt-sel > td { background: color-mix(in srgb, var(--accent, #714D79) 16%, transparent); }
+  .mqt-table tr.mqt-sel > td:first-child { box-shadow: inset 3px 0 0 var(--accent, #714D79); }
+  .mqt-ctx { position: fixed; z-index: 1200; min-width: 240px; max-width: min(360px, calc(100vw - 16px)); max-height: min(70vh, 520px); overflow-y: auto; padding: 6px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 12px 32px rgba(0,0,0,.28); }
+  .mqt-ctx-h { padding: 6px 10px 8px; font-size: 12px; color: var(--text-2); font-weight: 600; }
+  .mqt-ctx hr { border: 0; border-top: 1px solid var(--border); margin: 4px 0; }
+  .mqt-ctx button { display: flex; align-items: baseline; gap: 10px; width: 100%; text-align: left; padding: 7px 10px; border: 0; border-radius: 6px; background: none; color: var(--text); font: inherit; font-size: 13px; cursor: pointer; }
+  .mqt-ctx button:hover:not([disabled]), .mqt-ctx button:focus-visible { background: var(--surface-2); outline: none; }
+  .mqt-ctx button[disabled] { opacity: .45; cursor: default; }
+  .mqt-ctx button .n { min-width: 1.6em; color: var(--text-2); font-variant-numeric: tabular-nums; }
+  .mqt-ctx button small { margin-left: auto; color: var(--text-2); font-size: 11px; }
+  .mqt-selbar { position: fixed; left: 50%; bottom: calc(16px + var(--safe-b, 0px)); transform: translateX(-50%); z-index: 1100; display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 16px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 10px 30px rgba(0,0,0,.3); font-size: 13px; white-space: nowrap; }
+  .mqt-selbar .primary-btn, .mqt-selbar .secondary-btn { padding: 6px 12px; min-height: 0; }
   .mqt-table .mqt-sub .nm { font-size: var(--fs-sm); }
   .mqt-art td { padding-top: var(--sp-3); }
   /* arrastar: os vizinhos deslizam; o arrastado segue o ponteiro (sem atraso) e, ao largar, assenta no lugar */
@@ -30896,13 +30908,18 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
       Object.keys(lib.elByCode).forEach(k => { if (lib.elByCode[k]._custom) delete lib.elByCode[k]; });
       const armCh = mqtArmCh(lib) || lib.chapters[lib.chapters.length - 1]?.code || MQT_ARM_CH;
       MQT_NODIM.clear(); Object.entries(cfg?.custom || {}).forEach(([code, c]) => { if (c?.nodim) MQT_NODIM.add(String(code).toUpperCase()); });
-      lib.elements.forEach(e => { if (e._pieceOrig) { Object.assign(e, e._pieceOrig); delete e._pieceOrig; delete e.piece; } });
+      lib.elements.forEach(e => { if (e._pieceOrig) { Object.assign(e, e._pieceOrig); delete e._pieceOrig; delete e.piece; } if (e._chOrig) { e.chapter_code = e._chOrig; delete e._chOrig; } });
+      // capítulos só deste projeto (specs.__chs: [{ code: 'P01', name }]): entram a seguir aos da biblioteca (a ordem vem de ord.chs)
+      lib.chapters = lib.chapters.filter(c => !c._proj); Object.keys(lib.chByCode).forEach(k => { if (lib.chByCode[k]._proj) delete lib.chByCode[k]; });
+      (cfg?.specs?.__chs || []).forEach(c => { const C = String(c?.code || '').toUpperCase(); if (!C || lib.chByCode[C]) return; const ch = { code: C, name: c.name || 'Capítulo', sort_order: 100000, _proj: true }; lib.chapters.push(ch); lib.chByCode[C] = ch; });
       Object.entries(cfg?.custom || {}).forEach(([code, c]) => {
         const C = String(code).toUpperCase();
         const pc = MQT_PIECE[c?.piece] ? c.piece : null;
         if (c && lib.elByCode[C]) {   // o da biblioteca prevalece (não se deixa criar o mesmo número); só a medição peça a peça é do projeto
           const le = lib.elByCode[C];
           if (pc) { le._pieceOrig = { unit: le.unit, qty_source: le.qty_source }; Object.assign(le, { piece: pc, unit: MQT_PIECE[pc].unit, qty_source: 'manual' }); }
+          // noutro capítulo só neste projeto (Mover para…)
+          if (c.chapter && lib.chByCode[c.chapter] && c.chapter !== le.chapter_code) { le._chOrig = le.chapter_code; le.chapter_code = c.chapter; }
           return;
         }
         if (!c) return;
@@ -32743,6 +32760,125 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
         changed: moved.map(it => `${it.full} → ${mqtFull(el.code, newL.get(it.key))}`).join(', ') };
     }
     let mqtLast = null;
+    // ---------- Mover artigos entre capítulos (só neste projeto) ----------
+    // Ctrl/⌘ + clique (ou toque longo) escolhe vários artigos; Shift + clique escolhe um intervalo. Botão direito: «Mover para».
+    // Artigo à mão: custom[código].chapter. Da biblioteca: custom[código] = { chapter } (a biblioteca não muda).
+    // Capítulos novos ficam só no projeto (specs.__chs); a posição entra em ord.chs.
+    const mqtSel = new Set(); let mqtSelAnchor = null, mqtSelPid = null, mqtChNums = new Map();
+    const mqtChSeq = (lib, cfg) => { const L = cfg.ord?.chs || []; const at = k => { const i = L.indexOf(k); return i < 0 ? 1e6 : i; }; return [...lib.chapters].sort((a, b) => at(a.code) - at(b.code)); };
+    function mqtWireMove(box, lib, cfg) {
+      if (mqtSelPid !== mqtProjectId) { mqtSel.clear(); mqtSelAnchor = null; mqtSelPid = mqtProjectId; }
+      const rows = () => [...box.querySelectorAll('tbody tr.mqt-art[data-el]')];
+      mqtChNums = new Map([...box.querySelectorAll('tbody tr.mqt-ch[data-ch]')].map(r => [r.dataset.ch, r.querySelector('td.art')?.textContent.trim() || '']));
+      const present = new Set(rows().map(r => r.dataset.el)); [...mqtSel].forEach(c => { if (!present.has(c)) mqtSel.delete(c); });
+      const paint = () => { rows().forEach(r => r.classList.toggle('mqt-sel', mqtSel.has(r.dataset.el))); mqtMoveBar(mqtSel.size ? { lib, cfg, paint, box } : null); };
+      const toggle = (r, range) => {
+        const all = rows(), el = r.dataset.el;
+        if (range && mqtSelAnchor) { const i = all.findIndex(x => x.dataset.el === mqtSelAnchor), j = all.indexOf(r); if (i >= 0) all.slice(Math.min(i, j), Math.max(i, j) + 1).forEach(x => mqtSel.add(x.dataset.el)); }
+        else { if (mqtSel.has(el)) mqtSel.delete(el); else mqtSel.add(el); mqtSelAnchor = el; }
+        paint();
+      };
+      rows().forEach(r => {
+        r.addEventListener('click', e => { if (!(e.ctrlKey || e.metaKey || e.shiftKey) && !r.__lp) return; e.preventDefault(); e.stopImmediatePropagation(); if (r.__lp) { r.__lp = false; return; } toggle(r, e.shiftKey); }, { capture: true });
+        r.addEventListener('contextmenu', e => { e.preventDefault(); if (!mqtSel.has(r.dataset.el)) { mqtSel.clear(); mqtSel.add(r.dataset.el); mqtSelAnchor = r.dataset.el; } paint(); mqtMoveMenu(e.clientX, e.clientY, lib, cfg, { before: r.dataset.ch }); });
+        let t = null;
+        r.addEventListener('pointerdown', e => { if (e.pointerType !== 'touch') return; t = setTimeout(() => { r.__lp = true; toggle(r, false); navigator.vibrate?.(10); }, 500); });
+        ['pointerup', 'pointercancel', 'pointermove'].forEach(ev => r.addEventListener(ev, e => { if (ev === 'pointermove' && Math.abs(e.movementX) + Math.abs(e.movementY) < 4) return; clearTimeout(t); }));
+      });
+      box.querySelectorAll('tbody tr.mqt-ch[data-ch]').forEach(r => r.addEventListener('contextmenu', e => { e.preventDefault(); mqtChMenu(e.clientX, e.clientY, lib, cfg, r.dataset.ch); }));
+      paint();
+    }
+    function mqtMoveBar(ctx) {
+      let bar = document.getElementById('mqt-selbar');
+      if (!ctx) { bar?.remove(); return; }
+      if (!bar || !ctx.box.contains(bar)) { bar?.remove(); bar = document.createElement('div'); bar.id = 'mqt-selbar'; bar.className = 'mqt-selbar'; bar.setAttribute('role', 'toolbar'); ctx.box.appendChild(bar); }
+      const n = mqtSel.size;
+      bar.innerHTML = `<span><b>${n}</b> ${n === 1 ? 'artigo escolhido' : 'artigos escolhidos'}</span><button type="button" class="primary-btn" data-a="mv">Mover para…</button><button type="button" class="secondary-btn" data-a="x">Limpar</button>`;
+      bar.querySelector('[data-a="mv"]').addEventListener('click', e => { const b = e.currentTarget.getBoundingClientRect(); mqtMoveMenu(b.left, b.top, ctx.lib, ctx.cfg, { up: true }); });
+      bar.querySelector('[data-a="x"]').addEventListener('click', () => { mqtSel.clear(); ctx.paint(); });
+    }
+    function mqtCtxMenu(x, y, items, up = false) {
+      document.getElementById('mqt-ctx')?.remove();
+      const m = document.createElement('div'); m.id = 'mqt-ctx'; m.className = 'mqt-ctx'; m.setAttribute('role', 'menu');
+      m.innerHTML = items.map((it, i) => it.head ? `<div class="mqt-ctx-h">${escapeHtml(it.head)}</div>` : it.sep ? '<hr>' : `<button type="button" role="menuitem" data-i="${i}"${it.off ? ' disabled' : ''}${it.cur ? ' class="cur"' : ''}>${it.num ? `<span class="n">${escapeHtml(it.num)}</span>` : ''}<span>${escapeHtml(it.label)}</span>${it.tag ? `<small>${escapeHtml(it.tag)}</small>` : ''}</button>`).join('');
+      document.body.appendChild(m);
+      const W = m.offsetWidth, H = m.offsetHeight, vw = innerWidth, vh = innerHeight;
+      m.style.left = Math.max(8, Math.min(x, vw - W - 8)) + 'px';
+      m.style.top = Math.max(8, up ? y - H - 8 : Math.min(y, vh - H - 8)) + 'px';
+      const close = () => { m.remove(); document.removeEventListener('pointerdown', out, true); document.removeEventListener('keydown', key, true); removeEventListener('scroll', close, true); };
+      const out = e => { if (!m.contains(e.target)) close(); };
+      const key = e => { if (e.key === 'Escape') { e.preventDefault(); close(); } };
+      setTimeout(() => { document.addEventListener('pointerdown', out, true); document.addEventListener('keydown', key, true); addEventListener('scroll', close, true); });
+      m.querySelectorAll('button[data-i]').forEach(b => b.addEventListener('click', () => { close(); items[Number(b.dataset.i)].run?.(); }));
+      m.querySelector('button:not([disabled])')?.focus({ preventScroll: true });
+    }
+    function mqtMoveMenu(x, y, lib, cfg, opt = {}) {
+      const codes = [...mqtSel]; if (!codes.length) return;
+      const from = new Set(codes.map(c => lib.elByCode[c]?.chapter_code));
+      const chs = mqtChSeq(lib, cfg), used = chs.filter(c => mqtChNums.has(c.code)), rest = chs.filter(c => !mqtChNums.has(c.code));
+      const opt1 = c => ({ label: mqtCap(String(c.name || '').toLowerCase()), num: mqtChNums.get(c.code) || '', tag: c._proj ? 'do projeto' : '', cur: from.size === 1 && from.has(c.code), off: from.size === 1 && from.has(c.code), run: () => mqtMoveTo(lib, cfg, codes, c.code) });
+      mqtCtxMenu(x, y, [
+        { head: `Mover ${codes.length === 1 ? (mqtNoKn(codes[0]) ? '«' + (lib.elByCode[codes[0]]?.name || 'o artigo') + '»' : mqtCodeDisp(codes[0])) : codes.length + ' artigos'} para` },
+        ...used.map(opt1),
+        ...(rest.length ? [{ sep: true }, { head: 'Outros capítulos' }, ...rest.map(opt1)] : []),
+        { sep: true },
+        { label: '+ Novo capítulo…', run: () => mqtNewChapter(lib, cfg, { before: opt.before || [...from][0], move: codes }) },
+      ], opt.up);
+    }
+    function mqtChMenu(x, y, lib, cfg, chCode) {
+      const ch = lib.chByCode[chCode]; if (!ch) return;
+      const items = [{ head: mqtCap(String(ch.name || '').toLowerCase()) }, { label: '+ Novo capítulo antes deste…', run: () => mqtNewChapter(lib, cfg, { before: chCode }) }];
+      if (ch._proj) items.push({ label: 'Mudar o nome…', run: () => mqtNewChapter(lib, cfg, { rename: chCode }) }, { label: 'Apagar o capítulo', run: () => mqtDelChapter(lib, cfg, chCode) });
+      mqtCtxMenu(x, y, items);
+    }
+    function mqtChPatch(lib, cfg, codes, target) {
+      const custom = JSON.parse(JSON.stringify(cfg.custom || {}));
+      codes.forEach(C => {
+        const el = lib.elByCode[C]; if (!el) return;
+        if (el._custom) { const k = Object.keys(custom).find(k => k.toUpperCase() === C) || C; custom[k] = { ...(custom[k] || {}), chapter: target }; return; }
+        const orig = el._chOrig || el.chapter_code, c = { ...(custom[C] || {}) };
+        if (target === orig) delete c.chapter; else c.chapter = target;
+        if (Object.keys(c).length) custom[C] = c; else delete custom[C];
+      });
+      return custom;
+    }
+    async function mqtMoveTo(lib, cfg, codes, target, extra = {}) {
+      const custom = mqtChPatch(lib, cfg, codes, target);
+      try {
+        await mqtSaveCfg(mqtProjectId, { custom, ...extra });
+        mqtSel.clear(); showToast(`${codes.length === 1 ? 'Artigo movido' : codes.length + ' artigos movidos'} para ${mqtCap(String(lib.chByCode[target]?.name || extra.__name || '').toLowerCase())}`); renderMqt();
+      } catch (e) { showError('mover os artigos', e); }
+    }
+    function mqtNewChapter(lib, cfg, opt = {}) {
+      const ren = opt.rename ? lib.chByCode[opt.rename] : null;
+      openQuickModal(ren ? 'Mudar o nome do capítulo' : 'Capítulo novo', `
+        <div><label class="field-label" for="mqt-chn">Nome</label><input type="text" class="form-input" id="mqt-chn" value="${escapeHtml(ren?.name || '')}" placeholder="Ex.: Equipamentos sanitários" autocomplete="off"></div>
+        <p class="field-hint">${ren ? 'Muda só neste projeto.' : `Fica só neste projeto${opt.move?.length ? `, com ${opt.move.length === 1 ? 'o artigo escolhido' : 'os ' + opt.move.length + ' artigos escolhidos'}` : ''}. A ordem dos capítulos muda-se a arrastar.`}</p>
+        <button type="button" class="primary-btn" id="mqt-chn-ok">${ren ? 'Guardar' : 'Criar capítulo'}</button>`);
+      const inp = document.getElementById('mqt-chn'); setTimeout(() => inp.focus(), 50);
+      const go = async () => {
+        const name = inp.value.trim(); if (!name) { inp.focus(); return; }
+        const specs = JSON.parse(JSON.stringify(cfg.specs || {})), list = specs.__chs ||= [];
+        if (ren) { const c = list.find(c => String(c.code).toUpperCase() === ren.code); if (c) c.name = name; try { await mqtSaveCfg(mqtProjectId, { specs }); closeQuickModal(); showToast('Nome mudado'); renderMqt(); } catch (e) { showError('mudar o nome', e); } return; }
+        let n = 1; const used = new Set([...lib.chapters.map(c => c.code), ...list.map(c => String(c.code).toUpperCase())]); while (used.has('P' + String(n).padStart(2, '0'))) n++;
+        const code = 'P' + String(n).padStart(2, '0');
+        list.push({ code, name });
+        const ord = JSON.parse(JSON.stringify(cfg.ord || {}));
+        const seq = mqtChSeq(lib, cfg).map(c => c.code), at = opt.before ? seq.indexOf(opt.before) : -1;
+        seq.splice(at < 0 ? seq.length : at, 0, code); ord.chs = seq;
+        closeQuickModal();
+        if (opt.move?.length) { lib.chByCode[code] = { code, name, _proj: true }; await mqtMoveTo(lib, cfg, opt.move, code, { specs, ord }); delete lib.chByCode[code]; return; }
+        try { await mqtSaveCfg(mqtProjectId, { specs, ord }); showToast('Capítulo criado: aparece quando tiver artigos (botão direito num artigo → Mover para)'); renderMqt(); } catch (e) { showError('criar o capítulo', e); }
+      };
+      document.getElementById('mqt-chn-ok').addEventListener('click', go);
+      inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); go(); } });
+    }
+    async function mqtDelChapter(lib, cfg, chCode) {
+      if (lib.elements.some(e => e.chapter_code === chCode)) { showToast('Primeiro move os artigos deste capítulo para outro'); return; }
+      const specs = JSON.parse(JSON.stringify(cfg.specs || {})); specs.__chs = (specs.__chs || []).filter(c => String(c.code).toUpperCase() !== chCode); if (!specs.__chs.length) delete specs.__chs;
+      const ord = JSON.parse(JSON.stringify(cfg.ord || {})); if (ord.chs) ord.chs = ord.chs.filter(c => c !== chCode);
+      try { await mqtSaveCfg(mqtProjectId, { specs, ord }); showToast('Capítulo apagado'); renderMqt(); } catch (e) { showError('apagar o capítulo', e); }
+    }
     async function renderMqtProject(box, lib, projects) {
       const project = projects.find(p => p.id === mqtProjectId);
       const { runs, cfg, revs } = await mqtLoadProject(mqtProjectId);
@@ -32866,6 +33002,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
       document.getElementById('mqt-rev-back')?.addEventListener('click', () => { mqtViewRev = null; renderMqt(); });
       box.querySelectorAll('[data-mqt-item]').forEach(r => r.addEventListener('click', () => { const it = mq.items[r.dataset.mqtItem]; if (it) openMqtItemModal(lib, cfg, mq, it, stats); }));
       box.querySelectorAll('[data-mqt-art]').forEach(r => r.addEventListener('click', () => openMqtArtModal(lib, cfg, mq, r.dataset.mqtArt)));
+      if (!viewRev) mqtWireMove(box, lib, cfg); else mqtMoveBar(null);
       box.querySelectorAll('button[data-own-key]').forEach(b => b.addEventListener('click', e => {
         e.stopPropagation();
         const k = b.dataset.ownKey;
