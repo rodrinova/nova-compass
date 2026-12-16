@@ -9,7 +9,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Compass">
 <!-- Versão da app = número do pull request que a publicou; aparece no aviso de atualização -->
-<meta name="app-version" content="275">
+<meta name="app-version" content="276">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <title>NOVA Compass</title>
 <!-- Ícone: o N ameixa com brilho no fundo preto (assets/brand/gerador/render-icons.js) -->
@@ -30751,7 +30751,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
       if (el.piece === 'size') return W && D ? { q: n, typeKey: `${W}x${D}`, extra: ` — (${W} × ${D}) mm` } : null;
       if (!W || !H) return null;
       const d = showD && D;
-      return { q: n, D, typeKey: d ? `${W}x${H}x${D}` : `${W}x${H}`, extra: d ? ` — (${W} × ${H}) mm, prof. ${D} mm` : ` — (${W} × ${H}) mm` };
+      return { q: n, D, typeKey: d ? `${W}x${H}x${D}` : `${W}x${H}`, extra: d ? ` — prof. ${D} mm` : '' };   // as medidas ficam no subtítulo (largura × altura [× prof.] mm)
     }
     const MQT_SRC_FIELD = { area: 'a', volume: 'v', length: 'len', count: 'n', perimeter: 'p' };
     const MQT_UNIT_FIELD = { 'm²': 'a', 'm³': 'v', 'ml': 'len', 'un': 'n' };
@@ -32092,11 +32092,13 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
     // Artigo com um só subartigo: o texto do subartigo entra na frase do artigo, logo a seguir à primeira oração
     // («…em apainelado de MDF hidrófugo de 19 mm, c/ acabamento folheado a madeira, colado…»), e não solto no fim.
     // Um subartigo com descritivo completo («Fornecimento…») substitui o do artigo.
+    // Medidas das peças (guarnições, soleiras…) no subtítulo: «940x2120x360» → «940 × 2120 × 360 mm»
+    const mqtTypeDisp = t => /^\d+(x\d+){1,2}$/.test(String(t)) ? String(t).split('x').join(' × ') + ' mm' : t;
     function mqtMergeText(artText, subText) {
       const at = String(artText || '').trim(), st = String(subText || '').trim().replace(/[;.]\s*$/, '');
-      if (!st) return at;
+      if (!st || at.toLowerCase().includes(st.toLowerCase())) return at;   // vazio ou já dito no artigo (ex.: só a designação)
       if (!at || /^(fornecimento|execu[cç][aã]o|aplica[cç][aã]o|montagem)\b/i.test(st)) return st.charAt(0).toUpperCase() + st.slice(1) + (/[.]$/.test(st) ? '' : '.');
-      const sub = st.charAt(0).toLowerCase() + st.slice(1);
+      const sub = /^[(\d]/.test(st) ? 'c/ ' + st : st.charAt(0).toLowerCase() + st.slice(1);
       const i = at.indexOf(', ');
       if (i > 0 && i < 260) return `${at.slice(0, i)}, ${sub}${at.slice(i)}`;
       const j = at.search(/\.\s*$/);
@@ -33228,7 +33230,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
         const val = st ? Math.round(st.med * l.q * 100) / 100 : null;
         return `<tr class="mqt-it ${l.lvl === 3 ? 'mqt-sub mqt-sub3' : l.lvl === 2 ? 'mqt-sub' : 'mqt-art mqt-one'}${cls}${l.miss ? ' miss' : ''}"${dk}${editable && l.st !== 'del' ? ` data-mqt-item="${escapeHtml(l.key)}" tabindex="0"` : ''}>
           <td class="art">${grip}${escapeHtml(l.num)}</td>
-          <td class="ds">${head(l.lvl === 3 ? String(l.typeKey || '').split(' · ')[0] : l.full + (l.typeKey && !String(l.typeKey).startsWith('~') ? ' · ' + l.typeKey : ''), l.nm)}<span class="tx">${md(l.text)}</span>${notes(l)}</td>
+          <td class="ds">${head(l.lvl === 3 ? String(l.typeKey || '').split(' · ')[0] : l.full + (l.typeKey && !String(l.typeKey).startsWith('~') ? ' · ' + mqtTypeDisp(l.typeKey) : ''), l.nm)}<span class="tx">${md(l.text)}</span>${notes(l)}</td>
           <td class="un">${escapeHtml(l.unit)}</td>
           <td class="num qt">${l.res ? '<span class="muted">—</span>' : mqtQ(l.q)}</td>
           <td class="num pu">${st ? escapeHtml(fmtEUR(st.med)) : '<span class="muted">—</span>'}</td>
