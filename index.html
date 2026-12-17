@@ -9,7 +9,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Compass">
 <!-- Versão da app = número do pull request que a publicou; aparece no aviso de atualização -->
-<meta name="app-version" content="293">
+<meta name="app-version" content="294">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <title>NOVA Compass</title>
 <!-- Ícone: o N ameixa com brilho no fundo preto (assets/brand/gerador/render-icons.js) -->
@@ -35540,7 +35540,9 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
           if (theirs === mine) return;
           // Só recarrega sozinha na Hoje e sem nada a meio; nas outras páginas pergunta (não se perde o que se escreve)
           const busyUser = currentViewState?.name !== 'home' || proposalState?.dirty || document.querySelector('#quick-modal[style*="flex"]') || !document.getElementById('pres')?.hidden || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '');
-          if (!busyUser) return reload();
+          // logo ao abrir (ex.: app do telemóvel que reabre no MQT), ainda sem nada a meio: atualiza já, em qualquer página
+          const early = performance.now() < 45000 && !proposalState?.dirty && !document.querySelector('#quick-modal[style*="flex"]') && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '');
+          if (!busyUser || early) return reload();
           offered = true;
           const v = verOf(html), vTxt = v && v !== myVer ? ` (versão ${v}${myVer ? `; tens a ${myVer}` : ''})` : '';
           showToast(`Há uma versão nova da app${vTxt}. Atualiza quando der jeito — não se perde nada do que está gravado.`, { undo: async () => { await proposalState?.flush?.(); reload(); }, undoLabel: 'Atualizar', ms: 600000 });
@@ -35548,7 +35550,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
       }
       document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check(); });
       window.addEventListener('focus', check);
-      setTimeout(check, 5000);
+      setTimeout(check, 1500);
       setInterval(check, 15 * 60000);
     })();
 
