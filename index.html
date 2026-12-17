@@ -9,7 +9,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Compass">
 <!-- Versão da app = número do pull request que a publicou; aparece no aviso de atualização -->
-<meta name="app-version" content="298">
+<meta name="app-version" content="299">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <title>NOVA Compass</title>
 <!-- Ícone: o N ameixa com brilho no fundo preto (assets/brand/gerador/render-icons.js) -->
@@ -4804,7 +4804,7 @@
   .mqt-table .bl { color: var(--text-2); }
   .mqt-table .qt { font-weight: var(--fw-semibold); }
   .mqt-table mark { background: var(--warning-soft); color: var(--warning); border-radius: 3px; padding: 0 2px; }
-  .mqt-ch td { background: var(--surface-2); font-weight: var(--fw-semibold); text-transform: uppercase; letter-spacing: .02em; font-size: var(--fs-xs); color: var(--text); }
+  .mqt-ch td { background: var(--surface-2); font-weight: var(--fw-semibold); font-size: var(--fs-sm); color: var(--text); }
   .mqt-it { cursor: pointer; }
   .mqt-it:hover td { background: var(--accent-soft); }
   .mqt-it.miss .ds { box-shadow: inset 3px 0 0 var(--warning); padding-left: var(--sp-2-5); }
@@ -34947,6 +34947,20 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
     // rodapé de todas as páginas: projeto à esquerda, página à direita, discreto
     const xlFooter = (ws, left) => { ws.headerFooter.oddFooter = `&L&"Calibri"&8&K8A847DNOVA Associates · ${String(left).replace(/&/g, '&&')}&R&"Calibri"&8&K8A847DPágina &P de &N`; };
 
+    // Notas do MQT para concurso (folha Resumo do Excel)
+    const MQT_NOTAS = [
+      'O Mapa de Quantidades e Trabalhos lê-se em conjunto com as peças desenhadas, o caderno de encargos e as especificações técnicas do projeto. O que constar de um destes elementos e não dos outros considera-se incluído na empreitada.',
+      'Os critérios de medição são os indicados em cada artigo. Na sua omissão, aplicam-se os critérios de medição do LNEC.',
+      'As marcas e os modelos indicados são do tipo referido ou equivalente em qualidade e funcionalidade. Qualquer alternativa carece de aprovação prévia da equipa projetista, mediante amostra.',
+      'As quantidades são indicativas e devem ser confirmadas pelo empreiteiro. Erros ou omissões detetados devem ser assinalados na proposta.',
+      'Os preços unitários incluem todos os materiais, mão de obra, equipamentos, transportes, cargas e descargas, desperdícios, proteções e trabalhos acessórios necessários ao perfeito acabamento, mesmo que não descritos no artigo.',
+      'Os custos de estaleiro, de segurança e de equipamentos (andaimes, gruas e meios de elevação) só se consideram fora dos preços unitários quando tiverem artigo próprio.',
+      'Os artigos sem quantidade («a considerar») devem ter preço unitário, para aplicação em obra caso venham a ser necessários.',
+      'Os preços unitários da proposta aplicam-se a trabalhos semelhantes não previstos e a trabalhos a mais ou a menos.',
+      'Os valores globais (vg) devem ser justificados em anexo, com a decomposição dos custos que os compõem.',
+      'Todas as medidas devem ser verificadas em obra antes da execução. O assentamento segue a estereotomia definida no projeto.',
+      'A proposta deve ser acompanhada deste ficheiro preenchido. Em caso de divergência, prevalecem os preços unitários.',
+    ];
     // Excel a partir das linhas (MQT em curso ou revisão fechada): um ficheiro por bloco, cores e notas das revisões
     async function mqtExportExcel(project, lines, { stats, revN, draft, block }) {
       const ExcelJS = await loadExcelJs();
@@ -34957,7 +34971,15 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
       const bl = block != null ? mqtBlockLabel(block) : '';
       const R = mqtRevLabel(revN) + (draft ? ' em preparação' : '');
       wb.title = `Mapa de Quantidades e Trabalhos — ${pname}`;
-      const ws = await xlSheet(wb, stats ? 'Estimativa' : 'MQT', {
+      const SN = stats ? 'Estimativa' : 'MQT';
+      // 1.ª folha (abre nela): resumo por capítulo, notas para o concurso e a proposta; 2.ª folha: o MQT
+      const ws0 = await xlSheet(wb, 'Resumo', {
+        cols: [{ width: 8.5 }, { width: 70 }, { width: 6.5 }, { width: 12 }, { width: 14 }, { width: 15.5 }],
+        eyebrow: stats ? 'Estimativa orçamental · Resumo' : 'Mapa de Quantidades e Trabalhos · Resumo',
+        title: [project?.code, pname].filter(Boolean).join(' · '),
+        meta: [bl, R, stats ? 'Preços de referência à data' : 'Para concurso'].filter(Boolean).join('   ·   '),
+      });
+      const ws = await xlSheet(wb, SN, {
         cols: [{ width: 8.5 }, { width: 70 }, { width: 6.5 }, { width: 12 }, { width: 14 }, { width: 15.5 }, { width: 14, hidden: true }],
         eyebrow: stats ? 'Estimativa orçamental · Mapa de Quantidades e Trabalhos' : 'Mapa de Quantidades e Trabalhos',
         title: [project?.code, pname].filter(Boolean).join(' · '),
@@ -35002,7 +35024,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
           const row = ws.getRow(r); row.height = 24;
           for (let k = 1; k <= NC; k++) { const c = row.getCell(k); c.fill = xlFill(XL.stone); c.border = { bottom: { style: 'thin', color: { argb: XL.line } } }; c.alignment = { vertical: 'middle' }; }
           row.getCell(1).value = String(l.num); row.getCell(1).font = font(l, { bold: true, color: { argb: l.st ? COL[l.st] : XL.plum } });
-          row.getCell(2).value = String(l.text).toUpperCase(); row.getCell(2).font = font(l, { bold: true, size: 9.5 });
+          row.getCell(2).value = String(l.text); row.getCell(2).font = font(l, { bold: true, size: 10 });
           r++; first = r; return;
         }
         const row = ws.getRow(r), main = l.t === 'art' || l.lvl === 1;
@@ -35027,36 +35049,54 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
         r++;
       });
       closeCh();
-      // Resumo: título com traço escuro, um capítulo por linha e o total numa faixa ameixa
+      // fim do MQT: o total, numa faixa ameixa
       r++;
-      const rh = ws.getRow(r); rh.height = 22;
-      rh.getCell(1).value = 'RESUMO' + (bl ? ' · ' + bl.toUpperCase() : ''); rh.getCell(1).font = xlFont({ size: 8.5, bold: true, color: { argb: XL.plum } });
-      for (let k = 1; k <= NC; k++) { rh.getCell(k).border = { bottom: { style: 'medium', color: { argb: XL.ink } } }; rh.getCell(k).alignment = { vertical: 'bottom' }; }
-      r++;
+      const mt = ws.getRow(r); mt.height = 26;
+      for (let k = 1; k <= NC; k++) { mt.getCell(k).fill = xlFill(XL.band); mt.getCell(k).alignment = { vertical: 'middle' }; }
+      mt.getCell(2).value = 'Total (sem IVA)'; mt.getCell(2).font = xlFont({ bold: true, size: 11, color: { argb: XL.bandText } });
+      const mtt = mt.getCell(cT); mtt.value = { formula: subCells.map(x => x[1]).join('+') || '0' }; mtt.numFmt = XL.money; mtt.font = xlFont({ bold: true, size: 11, color: { argb: XL.bandText } });
+      // ---- folha Resumo ----
+      const sec = (row, label) => { const h = ws0.getRow(row); h.height = 22; h.getCell(1).value = label; h.getCell(1).font = xlFont({ size: 8.5, bold: true, color: { argb: XL.plum } }); for (let k = 1; k <= NC; k++) { h.getCell(k).border = { bottom: { style: 'medium', color: { argb: XL.ink } } }; h.getCell(k).alignment = { vertical: 'bottom' }; } };
+      let q = 9;
+      const ind0 = ws0.getCell(q, 1); ind0.value = stats ? 'Preços de referência da NOVA, atualizados à data. Uso interno.' : `Os totais vêm da folha «${SN}», onde se preenchem os preços unitários.`; ind0.font = xlFont({ size: 9, color: { argb: XL.soft } });
+      q += 2;
+      sec(q, 'RESUMO' + (bl ? ' · ' + bl.toUpperCase() : '')); q++;
       subCells.forEach(([c, ref]) => {
-        const row = ws.getRow(r); row.height = 18;
+        const row = ws0.getRow(q); row.height = 18;
         row.getCell(1).value = String(c.num); row.getCell(1).font = xlFont({ color: { argb: XL.plum }, bold: true });
         row.getCell(2).value = c.text; row.getCell(2).font = xlFont();
-        row.getCell(cT).value = { formula: ref }; row.getCell(cT).numFmt = XL.money; row.getCell(cT).font = xlFont();
+        row.getCell(NC).value = { formula: `'${SN}'!${ref}` }; row.getCell(NC).numFmt = XL.money; row.getCell(NC).font = xlFont();
         for (let k = 1; k <= NC; k++) { row.getCell(k).border = hair; row.getCell(k).alignment = { vertical: 'middle' }; }
-        r++;
+        q++;
       });
-      const tr = ws.getRow(r); tr.height = 26;
+      const tr = ws0.getRow(q); tr.height = 26;
       for (let k = 1; k <= NC; k++) { tr.getCell(k).fill = xlFill(XL.band); tr.getCell(k).alignment = { vertical: 'middle' }; }
       tr.getCell(2).value = 'Total (sem IVA)'; tr.getCell(2).font = xlFont({ bold: true, size: 11, color: { argb: XL.bandText } });
-      const tt = tr.getCell(cT); tt.value = { formula: subCells.map(x => x[1]).join('+') || '0' }; tt.numFmt = XL.money; tt.font = xlFont({ bold: true, size: 11, color: { argb: XL.bandText } });
-      const iva = ws.getCell(r + 1, 2); iva.value = 'Aos valores acresce IVA à taxa legal em vigor.'; iva.font = xlFont({ italic: true, size: 8.5, color: { argb: XL.mute } });
+      const tt = tr.getCell(NC); tt.value = { formula: subCells.map(x => `'${SN}'!${x[1]}`).join('+') || '0' }; tt.numFmt = XL.money; tt.font = xlFont({ bold: true, size: 11, color: { argb: XL.bandText } });
+      const iva = ws0.getCell(q + 1, 2); iva.value = 'Aos valores acresce IVA à taxa legal em vigor.'; iva.font = xlFont({ italic: true, size: 8.5, color: { argb: XL.mute } });
+      q += 4;
       if (!stats) {
+        // notas para o concurso (como o preâmbulo dos MQT da NOVA)
+        sec(q, 'NOTAS'); q++;
+        MQT_NOTAS.forEach((t, i) => {
+          const row = ws0.getRow(q); row.height = Math.max(18, Math.ceil(t.length / 92) * 13.2 + 8);
+          row.getCell(1).value = `${i + 1}.`; row.getCell(1).font = xlFont({ size: 9, color: { argb: XL.soft } }); row.getCell(1).alignment = { vertical: 'top', horizontal: 'right' };
+          ws0.mergeCells(q, 2, q, NC);
+          row.getCell(2).value = t; row.getCell(2).font = xlFont({ size: 9 }); row.getCell(2).alignment = { vertical: 'top', wrapText: true };
+          q++;
+        });
+        q += 2;
         // para o empreiteiro preencher: o nome, a data e a assinatura, numa linha fina
-        let s = r + 4;
-        ws.getCell(s - 1, 1).value = 'PROPOSTA'; ws.getCell(s - 1, 1).font = xlFont({ size: 8.5, bold: true, color: { argb: XL.plum } });
+        sec(q, 'PROPOSTA'); q++;
         ['Empreiteiro', 'Data', 'Assinatura'].forEach(lab => {
-          const row = ws.getRow(s); row.height = 26;
+          const row = ws0.getRow(q); row.height = 26;
           row.getCell(1).value = lab; row.getCell(1).font = xlFont({ size: 9, color: { argb: XL.soft } }); row.getCell(1).alignment = { vertical: 'bottom' };
           row.getCell(2).border = { bottom: { style: 'thin', color: { argb: XL.line } } };
-          s++;
+          q++;
         });
       }
+      xlFooter(ws0, [pname, bl, mqtRevLabel(revN)].filter(Boolean).join(' · '));
+      wb.views = [{ x: 0, y: 0, width: 20000, height: 12000, firstSheet: 0, activeTab: 0, visibility: 'visible' }];
       xlFooter(ws, [pname, bl, mqtRevLabel(revN)].filter(Boolean).join(' · '));
       const buf = await wb.xlsx.writeBuffer();
       mqtDownload(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `MQT_${mqtSafeName(project?.code || pname)}${bl ? '_' + mqtSafeName(bl).replace(/\s+/g, '') : ''}_${mqtRevLabel(revN)}${draft ? '_preparacao' : ''}${stats ? '_estimativa' : ''}.xlsx`);
