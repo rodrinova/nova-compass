@@ -9,7 +9,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Compass">
 <!-- Versão da app = número do pull request que a publicou; aparece no aviso de atualização -->
-<meta name="app-version" content="294">
+<meta name="app-version" content="295">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <title>NOVA Compass</title>
 <!-- Ícone: o N ameixa com brilho no fundo preto (assets/brand/gerador/render-icons.js) -->
@@ -5881,6 +5881,10 @@
     window.addEventListener('error', (e) => {
       showFatal('Erro JS: ' + e.message);
     });
+    // últimos erros (para o diagnóstico do MQT no telemóvel): também as promessas rejeitadas, que não mostram nada
+    window.__errs = [];
+    window.addEventListener('error', e => { window.__errs.push({ m: String(e.message || '').slice(0, 200), at: (e.filename || '').slice(-30) + ':' + e.lineno }); window.__errs = window.__errs.slice(-8); });
+    window.addEventListener('unhandledrejection', e => { const r = e.reason; window.__errs.push({ m: 'rejeição: ' + String(r?.message || r || '').slice(0, 200), st: String(r?.stack || '').slice(0, 300) }); window.__errs = window.__errs.slice(-8); });
 
     try {
       const SUPABASE_URL = 'https://syatogsavmrcgjcuydtu.supabase.co';
@@ -32958,6 +32962,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
           <span class="mqt-tabacts">${acts}</span></div>
         <div id="mqt-drop">${body}</div>`;
       mqtWatchSticky(box);
+      { const t0 = mqtTab === 'mqt' && box.querySelector('.mqt-table'); if (t0) mqtSnap(t0, document.getElementById('mqt-find')); }   // diagnóstico no telemóvel (antes de ligar o resto)
       // eventos
       document.getElementById('mqt-home').addEventListener('click', () => { mqtProjectId = ''; mqtViewRev = null; renderMqt(); });
       box.querySelectorAll('[data-mtab]').forEach(b => b.addEventListener('click', () => { mqtTab = b.dataset.mtab; renderMqt(); }));
@@ -33320,7 +33325,28 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
         if (!logged && !devMode) { logged = true; supabase.from('mqt_diag').insert({ project_id: String(mqtProjectId || ''), data: info }).then(() => {}, () => {}); }
       };
       [250, 800, 2000, 5000].forEach(ms => setTimeout(() => check('t' + ms), ms));
+      mqtSnap(t, fin);
       if ('MutationObserver' in window) { const mo = new MutationObserver(() => { if (!t.isConnected) { mo.disconnect(); return; } check('mut'); }); mo.observe(t, { subtree: true, attributes: true, attributeFilter: ['class', 'hidden', 'style'] }); }
+    }
+    // Fotografia do que o MQT mostra num telemóvel/tablet (uma vez por sessão e projeto): o que está no ecrã, tamanhos, estilos e
+    // os últimos erros — para perceber casos que não se reproduzem nos computadores.
+    const mqtSnapDone = new Set();
+    function mqtSnap(t, fin) {
+      if (devMode || !/iPhone|iPad|Android|Mobile/i.test(navigator.userAgent) || mqtSnapDone.has(mqtProjectId)) return;
+      mqtSnapDone.add(mqtProjectId);
+      setTimeout(() => {
+        try {
+          const rc = n => { if (!n) return null; const b = n.getBoundingClientRect(); return [Math.round(b.x), Math.round(b.y), Math.round(b.width), Math.round(b.height)]; };
+          const st = n => { if (!n) return null; const c = getComputedStyle(n); return { d: c.display, v: c.visibility, o: c.opacity, h: c.height, ov: c.overflow, tr: c.transform, cv: c.contentVisibility || '', col: c.color }; };
+          const chs = [...t.querySelectorAll('tbody tr.mqt-ch')], r0 = chs[0], td = r0?.querySelector('td'), wrap = t.closest('.mqt-wrap');
+          const chain = []; for (let n = t; n && n !== document.documentElement; n = n.parentElement) chain.push({ tag: n.tagName, id: n.id || '', cls: String(n.className).slice(0, 60), r: rc(n), s: st(n) });
+          const info = { why: 'snap', connected: t.isConnected, ver: document.querySelector('meta[name="app-version"]')?.content || '', ua: navigator.userAgent, vw: innerWidth, vh: innerHeight, sy: Math.round(scrollY), docH: document.documentElement.scrollHeight,
+            fin: fin ? fin.value : null, nRows: t.querySelectorAll('tbody tr').length, nCh: chs.length, nVis: chs.filter(r => r.getClientRects().length).length, nOut: t.querySelectorAll('tr.fd-out').length, nFold: t.querySelectorAll('tr.fold-h').length,
+            table: { r: rc(t), s: st(t), cls: t.className }, wrap: wrap ? { r: rc(wrap), s: st(wrap), sw: wrap.scrollWidth, sl: wrap.scrollLeft } : null, row0: r0 ? { cls: r0.className, r: rc(r0), s: st(r0), txt: r0.textContent.slice(0, 40) } : null, td0: td ? { r: rc(td), s: st(td) } : null,
+            html: document.documentElement.className.slice(0, 120), chain: chain.slice(0, 12), errs: (window.__errs || []).slice(-8) };
+          supabase.from('mqt_diag').insert({ project_id: String(mqtProjectId || ''), data: info }).then(() => {}, () => {});
+        } catch (e) { supabase.from('mqt_diag').insert({ project_id: String(mqtProjectId || ''), data: { why: 'snap-err', m: String(e?.message || e) } }).then(() => {}, () => {}); }
+      }, 3000);
     }
     const mqtFindQ = {};
     const MQT_UP = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 7.5 6 4.5l3 3"/></svg>', MQT_DN = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5 6 7.5l3-3"/></svg>';
