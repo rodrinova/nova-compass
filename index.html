@@ -9,7 +9,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Compass">
 <!-- Versão da app = número do pull request que a publicou; aparece no aviso de atualização -->
-<meta name="app-version" content="296">
+<meta name="app-version" content="297">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <title>NOVA Compass</title>
 <!-- Ícone: o N ameixa com brilho no fundo preto (assets/brand/gerador/render-icons.js) -->
@@ -34633,6 +34633,23 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
       if (!t) t = String(name || '').trim();
       return t.charAt(0).toUpperCase() + t.slice(1);
     }
+    // Remate do texto do keynote: a enumeração do fim fecha com «e» («…, vedantes, calços, cortes, peças de remate» →
+    // «…, vedantes, calços, cortes e peças de remate») e o texto acaba com ponto final (sem pôr outro se já o tiver).
+    function mqtKnFinish(t) {
+      t = String(t || '').replace(/\s+/g, ' ').trim().replace(/[\s,;:]+$/, '');
+      if (!t) return t;
+      const end = /[.!?…]$/.test(t) ? t.slice(-1) : '';
+      if (end === '.') t = t.slice(0, -1).replace(/[\s,;:]+$/, '');
+      // a última vírgula fora de parênteses vira «e», se o último troço for curto (um item da lista) e ainda não tiver «e»
+      let depth = 0, at = -1;
+      for (let i = 0; i < t.length; i++) { const c = t[i]; if (c === '(') depth++; else if (c === ')') depth = Math.max(0, depth - 1); else if (c === ',' && !depth) at = i; }
+      if (at > 0) {
+        const last = t.slice(at + 1).trim(), words = last.split(/\s+/).filter(Boolean);
+        if (last && words.length <= 6 && !/\s(?:e|ou)\s/i.test(' ' + last + ' ') && !/^(?:e|ou)\s/i.test(last)) t = t.slice(0, at) + ' e ' + last;
+      }
+      return end && end !== '.' ? t : t + '.';
+    }
+    const mqtKnNorm = x => String(x || '').replace(/\s+/g, ' ').trim().replace(/[.\s]+$/, '').toLowerCase();
     // Partes do descritivo para o realce: o que sai no início (ação), o que entra no keynote e o que sai no fim (fecho)
     function mqtKnParts(text) {
       const t = String(text || '');
@@ -34670,7 +34687,8 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
           if (!inMqt(e.code)) return;
           const EL = e.code.toUpperCase(), nm = names[EL] || e.name, desc = clean(fill(texts[EL] ?? e.text, specs[EL]));
           const projEl = !!cfg && (texts[EL] != null || names[EL] != null);   // alterado neste projeto
-          const r = { t: 'el', key: mqtCodeDisp(e.code), id: EL, el: e, nm, desc, auto: clean(mqtKeynoteText(desc, nm)), lib: e._custom || projEl ? null : (e.kn_text || null), proj: kt[EL] ?? null, custom: !!e._custom, parent: ch.code };
+          const autoRaw = clean(mqtKeynoteText(desc, nm));
+          const r = { t: 'el', key: mqtCodeDisp(e.code), id: EL, el: e, nm, desc, autoRaw, auto: mqtKnFinish(autoRaw), lib: e._custom || projEl ? null : (e.kn_text || null), proj: kt[EL] ?? null, custom: !!e._custom, parent: ch.code };
           rows.push(r);
           (lib.varsOf[EL] || []).forEach(v => {
             const k = mqtFull(e.code, v.letter), id = k.toUpperCase(); if (!inMqt(id)) return;
@@ -34688,7 +34706,8 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
       });
       // o automático do subartigo vem do que vale no artigo (incluindo o ajuste do artigo)
       rows.forEach(r => { if (r.t === 'el') r.eff = r.proj ?? r.lib ?? r.auto; });
-      rows.forEach(r => { if (r.t === 'var') { r.auto = sub(r.base.eff, r.extra); r.eff = r.proj ?? r.lib ?? r.auto; } });
+      // (do artigo sem o remate: o «e» e o ponto final vão para o fim do texto do subartigo)
+      rows.forEach(r => { if (r.t === 'var') { const b = r.base.proj ?? r.base.lib; r.auto = mqtKnFinish(sub(b != null ? String(b).replace(/[.\s]+$/, '') : r.base.autoRaw, r.extra)); r.eff = r.proj ?? r.lib ?? r.auto; } });
       return rows;
     }
     // Ficheiro de keynotes para o Revit: chave ⇥ texto ⇥ pai (UTF-16 com BOM, como o Revit gosta), pronto a carregar.
@@ -34745,11 +34764,20 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
     }
     function mqtAttachKn(box, lib, cfg, project, rerender, only = null) {
       let rows = mqtKnRows(lib, cfg, only), scope = 'lib';
+      // ajustes do projeto iguais ao automático (ex.: só se tirou a última vírgula e se pôs «e», ou o ponto final) voltam a ser automáticos
+      if (project && cfg.kn_texts) {
+        const same = rows.filter(r => r.t !== 'ch' && r.proj != null && mqtKnNorm(r.proj) === mqtKnNorm(r.lib ?? r.auto)).map(r => r.id);
+        if (same.length) {
+          const kt = { ...cfg.kn_texts }; same.forEach(id => delete kt[id]); cfg.kn_texts = kt;
+          rows = mqtKnRows(lib, cfg, only);
+          mqtSaveCfg(mqtProjectId, { kn_texts: kt }).then(() => showToast(`${same.length} ${same.length === 1 ? 'texto ajustado igual ao automático voltou' : 'textos ajustados iguais ao automático voltaram'} a ser automático${same.length === 1 ? '' : 's'}`), e => showError('guardar os keynotes', e));
+        }
+      }
       const paint = () => { const y = window.scrollY; box.querySelector('#kn-wrap').innerHTML = mqtKnHtml(rows, { project }); window.scrollTo(0, y); wire(); };
       const save = async (r, val) => {
         const v = String(val || '').trim();
         const sc = r.custom || !project ? (r.custom ? 'proj' : 'lib') : scope;
-        const isAuto = !v || v === r.auto;
+        const isAuto = !v || mqtKnNorm(v) === mqtKnNorm(r.auto);
         if (sc === 'lib') {
           await dbUpdate(r.v ? 'mqt_variants' : 'mqt_elements', (r.v || r.el).id, { kn_text: isAuto ? null : v }, r.v ? MOCK_MQT.variants : MOCK_MQT.elements);
           (r.v || r.el).kn_text = isAuto ? null : v; mqtLibCache = null;
