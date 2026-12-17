@@ -9,7 +9,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Compass">
 <!-- Versão da app = número do pull request que a publicou; aparece no aviso de atualização -->
-<meta name="app-version" content="292">
+<meta name="app-version" content="293">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <title>NOVA Compass</title>
 <!-- Ícone: o N ameixa com brilho no fundo preto (assets/brand/gerador/render-icons.js) -->
@@ -33080,6 +33080,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
       const fin = document.getElementById('mqt-find');
       if (fin) {
         if (mtable) mqtAttachFind(fin, { table: mtable, scope: 'p:' + mqtProjectId + ':' + (mqtViewRev || '') + ':' + (mqtBlock ?? ''), rows: [...mtable.querySelectorAll('tbody tr.mqt-it, tbody tr.mqt-ch')], text: tr => tr.textContent, filter: true });
+        if (mtable) mqtGuardVisible(mtable, fin);
         else fin.closest('.mqt-find').hidden = true;
       }
       box.querySelectorAll('[data-mqt-na]').forEach(b => b.addEventListener('click', () => mqtToggleNa(cfg, b.dataset.mqtNa, b.dataset.on === '1')));
@@ -33294,6 +33295,33 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
     // ou sem espaço (VE 06 = VE06). No MQT a tabela filtra-se enquanto se escreve: ficam só as linhas que batem, com o capítulo
     // e o artigo a que pertencem.
     // Enter / ↓ seguinte, Shift+Enter / ↑ anterior, Esc limpa; Ctrl/⌘+F vai para a barra.
+    // Rede de segurança: sem nada escrito na pesquisa, a tabela do MQT nunca fica toda escondida. Se ficar (aconteceu num
+    // computador e num telemóvel, a tabela aparecia meio segundo e desaparecia), volta a mostrar-se e regista-se uma vez o
+    // estado (mqt_diag) para se perceber a causa.
+    function mqtGuardVisible(t, fin) {
+      let logged = false, busy = false;
+      const vis = r => r.getClientRects().length > 0;
+      const check = why => {
+        if (busy || !t.isConnected) return;
+        const chs = [...t.querySelectorAll('tbody tr.mqt-ch')]; if (!chs.length) return;
+        const q = fin ? fin.value.trim() : '';
+        const allHidden = !chs.some(vis), stale = !q && !!t.querySelector('tbody tr.fd-out');
+        if (q || (!allHidden && !stale)) return;
+        busy = true;
+        const r0 = chs[0], cs = getComputedStyle(r0), anc = [];
+        for (let n = t; n && n !== document.body; n = n.parentElement) { const c = getComputedStyle(n); if (c.display === 'none' || c.visibility === 'hidden' || Number(c.opacity) === 0 || n.hidden) anc.push({ tag: n.tagName, id: n.id, cls: String(n.className).slice(0, 80), d: c.display, v: c.visibility, o: c.opacity, h: n.hidden }); }
+        const info = { why, allHidden, stale, ver: document.querySelector('meta[name="app-version"]')?.content || '', ua: navigator.userAgent, w: innerWidth, fin: fin ? fin.value : null, findQ: Object.values(mqtFindQ).filter(Boolean).slice(0, 3),
+          tcls: t.className, rcls: r0.className, rhid: r0.hidden, rdisp: cs.display, rvis: cs.visibility, nOut: t.querySelectorAll('tr.fd-out').length, nRows: t.querySelectorAll('tbody tr').length, anc };
+        t.classList.remove('fd-filtering'); t.querySelectorAll('tbody tr.fd-out').forEach(r => r.classList.remove('fd-out')); t.querySelectorAll('tbody tr[hidden]').forEach(r => { r.hidden = false; });
+        if (fin) { fin.closest('.mqt-find')?.classList.remove('has-q', 'hits', 'none'); const n = fin.closest('.mqt-find')?.querySelector('.mqt-find-n'); if (n) n.textContent = ''; }
+        Object.keys(mqtFindQ).forEach(k => { mqtFindQ[k] = ''; });
+        info.healed = chs.some(vis);
+        busy = false;
+        if (!logged && !devMode) { logged = true; supabase.from('mqt_diag').insert({ project_id: String(mqtProjectId || ''), data: info }).then(() => {}, () => {}); }
+      };
+      [250, 800, 2000, 5000].forEach(ms => setTimeout(() => check('t' + ms), ms));
+      if ('MutationObserver' in window) { const mo = new MutationObserver(() => { if (!t.isConnected) { mo.disconnect(); return; } check('mut'); }); mo.observe(t, { subtree: true, attributes: true, attributeFilter: ['class', 'hidden', 'style'] }); }
+    }
     const mqtFindQ = {};
     const MQT_UP = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 7.5 6 4.5l3 3"/></svg>', MQT_DN = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5 6 7.5l3-3"/></svg>';
     const mqtFindHtml = (id, ph) => `<div class="mqt-find" role="search"><svg class="mqt-find-ic" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.6"/><path d="M10.4 10.4 13.5 13.5"/></svg><input type="text" id="${id}" name="${id}-q-${Date.now()}" class="mqt-find-in" placeholder="${escapeHtml(ph)}" autocomplete="off" autocorrect="off" autocapitalize="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" spellcheck="false" enterkeyhint="search" aria-label="${escapeHtml(ph)}"><span class="mqt-find-n" aria-live="polite"></span><span class="mqt-find-nav"><button type="button" class="mqt-find-b" data-d="-1" aria-label="Resultado anterior" title="Anterior (Shift+Enter)" disabled>${MQT_UP}</button><button type="button" class="mqt-find-b" data-d="1" aria-label="Resultado seguinte" title="Seguinte (Enter)" disabled>${MQT_DN}</button></span></div>`;
