@@ -9,7 +9,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Compass">
 <!-- Versão da app = número do pull request que a publicou; aparece no aviso de atualização -->
-<meta name="app-version" content="300">
+<meta name="app-version" content="301">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <title>NOVA Compass</title>
 <!-- Ícone: o N ameixa com brilho no fundo preto (assets/brand/gerador/render-icons.js) -->
@@ -30916,7 +30916,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
       lib.elements = lib.elements.filter(e => !e._custom);
       Object.keys(lib.elByCode).forEach(k => { if (lib.elByCode[k]._custom) delete lib.elByCode[k]; });
       const armCh = mqtArmCh(lib) || lib.chapters[lib.chapters.length - 1]?.code || MQT_ARM_CH;
-      MQT_NODIM.clear(); Object.entries(cfg?.custom || {}).forEach(([code, c]) => { if (c?.nodim) MQT_NODIM.add(String(code).toUpperCase()); });
+      MQT_NODIM.clear(); MQT_NOSP.clear(); Object.entries(cfg?.custom || {}).forEach(([code, c]) => { if (c?.nodim) MQT_NODIM.add(String(code).toUpperCase()); if (c?.nosp) MQT_NOSP.add(String(code).replace(/\s+/g, '').toUpperCase()); });
       lib.elements.forEach(e => { if (e._pieceOrig) { Object.assign(e, e._pieceOrig); delete e._pieceOrig; delete e.piece; } if (e._chOrig) { e.chapter_code = e._chOrig; delete e._chOrig; } });
       // capítulos só deste projeto (specs.__chs: [{ code: 'P01', name }]): entram a seguir aos da biblioteca (a ordem vem de ord.chs)
       lib.chapters = lib.chapters.filter(c => !c._proj); Object.keys(lib.chByCode).forEach(k => { if (lib.chByCode[k]._proj) delete lib.chByCode[k]; });
@@ -31143,9 +31143,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
         if (!confirm(`Apagar o artigo ${mqtNoKn(code0) ? ex?.name || '' : mqtCodeDisp(code0)} deste MQT?`)) return;
         try {
           const c2 = { ...custom }; delete c2[code0]; delete c2[code0.toUpperCase()];
-          const manual = { ...(cfg.manual || {}) }; [code0, code0.toUpperCase(), mqtFull(code0, '')].forEach(k => delete manual[k]);
-          const texts = { ...(cfg.texts || {}) }; delete texts[code0.toUpperCase()];
-          await mqtSaveCfg(mqtProjectId, { custom: c2, manual, texts }); closeQuickModal(); showToast('Artigo apagado'); renderMqt();
+          await mqtSaveCfg(mqtProjectId, { custom: c2, ...mqtPurgeCode(cfg, code0) }); closeQuickModal(); showToast('Artigo apagado'); renderMqt();
         } catch (e) { formError('nw-msg', 'Não foi possível apagar: ' + e.message); }
       });
       $('nw-save').addEventListener('click', async () => {
@@ -31188,12 +31186,14 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
         if (gen && !genKeep.length) { formError('nw-msg', 'Acrescenta pelo menos um subartigo (medidas e quantidade), ou tira os subartigos com o ✕.'); st.focus(); return; }
         try {
           const c2 = { ...custom }; if (code0) { delete c2[code0]; delete c2[code0.toUpperCase()]; }
-          c2[C] = { name: $('nw-name').value.trim(), text, unit: $('nw-unit').value, chapter, code: pk.code, at: ex?.at || new Date().toISOString(), ...(optOff ? { nodim: true } : {}), ...(ex?.piece ? { piece: ex.piece } : {}), ...(ex?.norevit ? { norevit: true } : {}) };
-          const manual = { ...(cfg.manual || {}) }; if (code0) [code0, code0.toUpperCase(), mqtFull(code0, '')].forEach(k => delete manual[k]);
+          const nosp = !!rawCode && !/\s/.test(rawCode) && !!pk.fam && !lib.elements.some(e => !e._custom && mqtFamOf(e.code) === String(pk.fam).toUpperCase());
+          c2[C] = { name: $('nw-name').value.trim(), text, unit: $('nw-unit').value, chapter, code: pk.code, at: ex?.at || new Date().toISOString(), ...(nosp ? { nosp: true } : {}), ...(optOff ? { nodim: true } : {}), ...(ex?.piece ? { piece: ex.piece } : {}), ...(ex?.norevit ? { norevit: true } : {}) };
+          const fresh = !code0 && !custom[C] ? mqtPurgeCode(cfg, C) : null;   // artigo novo: sem restos de um artigo antigo com o mesmo keynote
+          const manual = { ...((fresh ? fresh.manual : cfg.manual) || {}) }; if (code0) [code0, code0.toUpperCase(), mqtFull(code0, '')].forEach(k => delete manual[k]);
           if (gen) delete manual[C]; else manual[C] = q;   // sem quantidade: fica «a considerar» (o Revit pode trazê-la); com subartigos, a quantidade é a deles
           const texts = { ...(cfg.texts || {}) }; if (code0 && ex?.text !== text) delete texts[code0.toUpperCase()];
-          const patch = { custom: c2, manual, texts };
-          const arm_subs = { ...(cfg.arm_subs || {}) }; [code0, C].filter(Boolean).forEach(c => delete arm_subs[c.toUpperCase()]);
+          const patch = { custom: c2, manual, texts: fresh ? { ...fresh.texts, ...(texts[C] != null ? { [C]: texts[C] } : {}) } : texts, ...(fresh ? { names: fresh.names, specs: fresh.specs, kn_texts: fresh.kn_texts } : {}) };
+          const arm_subs = { ...((fresh ? fresh.arm_subs : cfg.arm_subs) || {}) }; [code0, C].filter(Boolean).forEach(c => delete arm_subs[c.toUpperCase()]);
           if (gen) arm_subs[C] = genKeep;
           if (optOff || gen || JSON.stringify(arm_subs) !== JSON.stringify(cfg.arm_subs || {})) patch.arm_subs = arm_subs;
           await mqtSaveCfg(mqtProjectId, patch);
@@ -31202,6 +31202,17 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
           if (wantSub && mqtLast?.lib.elByCode[C]) openMqtSubModal(mqtLast.lib, mqtLast.cfg, mqtLast.mq, C);
         } catch (e) { formError('nw-msg', 'Não foi possível guardar: ' + e.message); }
       });
+    }
+    // Tudo o que ficou de um keynote no projeto (quantidades à mão do artigo e dos subartigos, descritivos, designações,
+    // subtipos e subartigos com medidas): ao apagar um artigo, e ao criar outro com o mesmo keynote, nada fica pendurado.
+    function mqtPurgeCode(cfg, code) {
+      const C = String(code || '').replace(/\s+/g, '').toUpperCase(); if (!C) return {};
+      const mine = k => { const K = String(k).replace(/\s+/g, '').toUpperCase(); if (!K.startsWith(C)) return false; const rest = K.slice(C.length); return !rest || /^[A-Z]$/.test(rest) || rest.startsWith('.') || rest.startsWith('|'); };
+      const strip = o => Object.fromEntries(Object.entries(o || {}).filter(([k]) => !mine(k)));
+      const specs = JSON.parse(JSON.stringify(cfg.specs || {}));
+      if (specs.__subs) { Object.keys(specs.__subs).forEach(k => { if (mine(k)) delete specs.__subs[k]; }); if (!Object.keys(specs.__subs).length) delete specs.__subs; }
+      Object.keys(specs).forEach(k => { if (!k.startsWith('__') && mine(k)) delete specs[k]; });
+      return { manual: strip(cfg.manual), texts: strip(cfg.texts), names: strip(cfg.names), arm_subs: strip(cfg.arm_subs), kn_texts: strip(cfg.kn_texts), specs };
     }
     // ---------- Rever o MQT com o Gemini (função mqt-ai) ----------
     // Poucos pontos de maior valor (80/20), do mais ao menos importante, com a cor do impacto (verde → vermelho).
@@ -31555,10 +31566,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
         if (!confirm(`Apagar o ${noun} ${mqtCodeDisp(code0)} e os seus subartigos deste MQT?`)) return;
         try {
           const c2 = { ...custom }; delete c2[code0];
-          const manual = { ...(cfg.manual || {}) }; delete manual[code0]; delete manual[mqtFull(code0, '')];
-          const texts = { ...(cfg.texts || {}) }; delete texts[code0];
-          const arm_subs = { ...(cfg.arm_subs || {}) }; delete arm_subs[code0];
-          await mqtSaveCfg(mqtProjectId, { custom: c2, manual, texts, arm_subs }); closeQuickModal(); showToast(D.nome + ' apagado'); renderMqt();
+          await mqtSaveCfg(mqtProjectId, { custom: c2, ...mqtPurgeCode(cfg, code0) }); closeQuickModal(); showToast(D.nome + ' apagado'); renderMqt();
         } catch (e) { formError('arm-msg', 'Não foi possível apagar: ' + e.message); }
       });
       // família opcional (TBA, SES): o ✕ fecha a tabela das dimensões — o artigo fica normal (unidade e quantidade), sem subartigos
@@ -31625,7 +31633,9 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
     // Keynote completo no formato da NOVA: PRD01a (sufixo em letras, colado e em minúscula); sufixos não-letra com ponto (PRD01.250)
     const mqtSufDisp = s => /^[A-Za-z]+$/.test(String(s)) ? String(s).toLowerCase() : String(s);
     // Formato: "PRD 01a" — espaço entre as letras e o número (só ao mostrar/exportar; guarda-se PRD01), subtipo colado em minúscula
-    const mqtCodeDisp = c => String(c ?? '').replace(/^([A-Za-z]+)(\d.*)$/, '$1 $2');
+    // keynotes só do projeto escritos sem espaço (P100): ficam assim (custom.nosp); os outros levam espaço (TS 01)
+    const MQT_NOSP = new Set();
+    const mqtCodeDisp = c => { const s = String(c ?? ''); return MQT_NOSP.size && MQT_NOSP.has(s.replace(/\s+/g, '').toUpperCase()) ? s.replace(/\s+/g, '') : s.replace(/^([A-Za-z]+)(\d.*)$/, '$1 $2'); };
     // Artigos sem keynote (Diversos: limpeza final, telas finais…): não estão no Revit, por isso não têm código à vista nem
     // vão para o ficheiro de keynotes. Guardam-se com um código interno começado por «_» (ex.: _DVS01), que nunca se mostra.
     const mqtNoKn = c => String(c ?? '').startsWith('_');
@@ -34288,10 +34298,34 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
         put(keep, `${keep.length} subartigo${keep.length === 1 ? '' : 's'} com medidas`);
       });
     }
+    // Subartigo com letra de um artigo do projeto que não é subtipo (só a quantidade à mão, ou do Revit): quantidade e tirar
+    function openMqtLooseSubModal(lib, cfg, mq, it) {
+      const el = it.el, keys = [it.full, String(it.full).toUpperCase(), String(it.full).replace(/\s+/g, '').toUpperCase()];
+      const man = keys.map(k => cfg.manual?.[k]).find(Boolean) || {};
+      openQuickModal(`Subartigo ${it.full}`, `
+        <div class="field-hint" style="margin-top:0">Subartigo de ${escapeHtml(mqtKnName(el))}${it.source === 'model' ? ', com a medição do Revit' : ', com a quantidade escrita à mão'}. Para lhe dar designação e descritivo próprios, transforma-o num subtipo.</div>
+        ${it.source === 'model' ? '' : mq.cols.map(b => `<div class="mqt-qrow"><span>${escapeHtml(mqtMulti(mq) ? mqtBlockLabel(b) : 'Quantidade')}</span><input type="text" inputmode="decimal" class="form-input ls-q" data-b="${escapeHtml(b)}" placeholder="—" value="${man[b] != null ? escapeHtml(String(man[b]).replace('.', ',')) : ''}"></div>`).join('')}
+        <div id="ls-msg" class="form-msg"></div>
+        <div class="mqt-modal-acts"><button type="button" class="secondary-btn danger-text" id="ls-del">Tirar do MQT</button><button type="button" class="secondary-btn" id="ls-sub">Transformar em subtipo</button><button type="button" class="secondary-btn" id="ls-art">Editar o artigo</button>${it.source === 'model' ? '' : '<button type="button" class="primary-btn" id="ls-save">Guardar</button>'}</div>`);
+      document.getElementById('ls-del').addEventListener('click', async () => { try { closeQuickModal(); await mqtRemove(cfg, [it], it.full, it.source === 'model' ? it.key : null); } catch (e) { formError('ls-msg', e.message); } });
+      document.getElementById('ls-art').addEventListener('click', () => openMqtNewArtModal(lib, cfg, mq, el.code));
+      document.getElementById('ls-sub').addEventListener('click', async () => {
+        const specs = JSON.parse(JSON.stringify(cfg.specs || {})), subs = specs.__subs ||= {}, C = el.code.toUpperCase(), L = String(it.letter).toLowerCase();
+        if (!(subs[C] || []).some(x => String(x.l).toLowerCase() === L)) (subs[C] ||= []).push({ l: L, label: el.name || it.full, text: '' });
+        try { await mqtSaveCfg(mqtProjectId, { specs }); cfg.specs = specs; await renderMqt(); if (mqtLast?.lib.elByCode[C]) openMqtSubModal(mqtLast.lib, mqtLast.cfg, mqtLast.mq, C, L); } catch (e) { formError('ls-msg', e.message); }
+      });
+      document.getElementById('ls-save')?.addEventListener('click', async () => {
+        const manual = JSON.parse(JSON.stringify(cfg.manual || {})); keys.forEach(k => delete manual[k]);
+        const q = {}; document.querySelectorAll('.ls-q').forEach(i => { const v = numOrNull(i.value.replace(/\s/g, '')); if (v) q[i.dataset.b] = v; });
+        manual[it.full] = q;
+        try { await mqtSaveCfg(mqtProjectId, { manual }); closeQuickModal(); showToast('Guardado'); renderMqt(); } catch (e) { formError('ls-msg', e.message); }
+      });
+    }
     function openMqtItemModal(lib, cfg, mq, it, stats) {
       const el = it.el, code = el.code.toUpperCase();
       if (mqtIsDim(el.code)) return openMqtArmModal(lib, cfg, mq, el.code);
       if (el._custom && it.variant?._proj) return openMqtSubModal(lib, cfg, mq, el.code, it.variant.letter);
+      if (el._custom && it.letter && !String(it.typeKey || '').startsWith('~')) return openMqtLooseSubModal(lib, cfg, mq, it);
       if (el._custom) return openMqtNewArtModal(lib, cfg, mq, el.code, el._ghost ? { unit: el.unit } : null);
       const isSub = mqtHasSubs(lib, el);
       const ownKey = isSub ? it.key : code;
