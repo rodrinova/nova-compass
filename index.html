@@ -33027,7 +33027,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
       document.getElementById('mqt-xls')?.addEventListener('click', e => popMenu(e.currentTarget, [
         { label: 'Para concurso', sub: `Sem preços, para enviar aos empreiteiros${ex.keys.length > 1 ? ` · ${ex.keys.length} ficheiros` : ''}`, run: () => mqtExportFiles(project, ex, null) },
         { label: 'Com estimativa', sub: 'Com os preços de referência, só para a NOVA', run: () => mqtExportFiles(project, ex, stats) },
-        { label: 'Ficheiro de keynotes (Revit)', sub: 'O .txt pronto a carregar no Revit, com os descritivos deste projeto', run: () => mqtExportKeynotes(lib, cfg, project) }
+        { label: 'Ficheiro de keynotes (Revit)', sub: 'O .txt pronto a carregar no Revit, com os descritivos deste projeto', run: () => mqtExportKeynotes(lib, cfg, project, mqtKnOnly(mq)) }
       ]));
       box.querySelectorAll('[data-mblock]').forEach(b => b.addEventListener('click', () => { mqtBlock = b.dataset.mblock; renderMqt(); }));
       box.querySelectorAll('[data-mqt-arm]').forEach(b => b.addEventListener('click', () => openMqtArmModal(lib, cfg, mq, b.dataset.mqtArm)));
@@ -34729,7 +34729,9 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
     // only (no projeto): Set de chaves sem espaços, em maiúsculas (artigos e subartigos que estão no MQT) — só esses entram
     // Num projeto, o texto ajustado na biblioteca não vale para o artigo cujo descritivo/designação foi alterado no projeto:
     // aí o automático parte do descritivo do projeto.
-    function mqtKnRows(lib, cfg = null, only = null) {
+    // seen (ficheiro de keynotes do projeto): as chaves que estão no MQT, só para trazer os subartigos que só existem no Revit,
+    // sem filtrar o resto (o ficheiro leva a biblioteca toda)
+    function mqtKnRows(lib, cfg = null, only = null, seen = null) {
       const inMqt = k => !only || only.has(String(k).replace(/\s+/g, '').toUpperCase());
       const clean = s => String(s || '').replace(/[\t\r\n]+/g, ' ').replace(/\s{2,}/g, ' ').trim();
       const texts = cfg?.texts || {}, names = cfg?.names || {}, specs = cfg?.specs || {}, kt = cfg?.kn_texts || {};
@@ -34760,7 +34762,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
           // subartigos com letra que só existem no projeto (à mão ou do Revit: ILU 03a, ILU 03b…), sem variante na biblioteca
           if (cfg) {
             const have = new Set((lib.varsOf[EL] || []).map(v => String(v.letter).toUpperCase()));
-            const keys = new Set([...(only || []), ...Object.keys(cfg.manual || {}).map(k => String(k).replace(/\s+/g, '').toUpperCase())]);
+            const keys = new Set([...(only || seen || []), ...Object.keys(cfg.manual || {}).map(k => String(k).replace(/\s+/g, '').toUpperCase())]);
             [...keys].filter(k => k.startsWith(EL) && /^[A-Z]$/.test(k.slice(EL.length)) && !have.has(k.slice(EL.length))).sort().forEach(k => {
               const L = k.slice(EL.length).toLowerCase(), key = mqtFull(e.code, L), id = key.toUpperCase(); if (!inMqt(id)) return;
               const vd = clean(fill(texts[id] ?? '', { ...(specs[EL] || {}), ...(specs[id] || {}) })), nmv = names[id] || '';
@@ -34782,8 +34784,8 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
     }
     // Ficheiro de keynotes para o Revit: chave ⇥ texto ⇥ pai (UTF-16 com BOM, como o Revit gosta), pronto a carregar.
     // No projeto (cfg): designação, descritivo e ajustes do projeto, campos já definidos e os artigos só do projeto.
-    function mqtExportKeynotes(lib, cfg = null, project = null) {
-      const lines = mqtKnRows(lib, cfg).map(r => r.t === 'ch' ? `${r.key}\t${r.text}` : `${r.key}\t${String(r.eff).replace(/[\t\r\n]+/g, ' ')}\t${r.parent}`);
+    function mqtExportKeynotes(lib, cfg = null, project = null, seen = null) {
+      const lines = mqtKnRows(lib, cfg, null, seen).map(r => r.t === 'ch' ? `${r.key}\t${r.text}` : `${r.key}\t${String(r.eff).replace(/[\t\r\n]+/g, ' ')}\t${r.parent}`);
       const txt = lines.join('\r\n') + '\r\n';
       const buf = new Uint8Array(2 + txt.length * 2); buf[0] = 0xFF; buf[1] = 0xFE;
       for (let i = 0; i < txt.length; i++) { const c = txt.charCodeAt(i); buf[2 + i * 2] = c & 0xFF; buf[3 + i * 2] = c >> 8; }
@@ -34902,7 +34904,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
           tr.querySelector('[data-kn-reject]')?.addEventListener('click', () => { delete r.prop; refresh(); });
         });
         mqtAttachFind(document.getElementById('kn-find'), { table: tb, scope: 'kn:' + (project?.id || 'lib'), rows: [...tb.querySelectorAll('tbody tr.kn-row')], text: tr => { const r = rows[Number(tr.dataset.i)]; return `${r.key} ${r.prop ?? r.eff} ${r.desc}`; } });
-        document.getElementById('kn-dl')?.addEventListener('click', () => mqtExportKeynotes(lib, cfg, project));
+        document.getElementById('kn-dl')?.addEventListener('click', () => mqtExportKeynotes(lib, cfg, project, only));
         const pending = rows.filter(r => r.prop != null);
         const pb = document.getElementById('kn-props');
         if (pb) { pb.hidden = !pending.length; if (pending.length) { pb.innerHTML = `<span><b>${pending.length} propostas do Gemini</b> por aceitar (a amarelo). Revê-as e aceita uma a uma, ou todas de uma vez — guardam ${!project || scope === 'lib' ? 'na biblioteca' : 'só neste projeto'}.</span><button type="button" class="primary-btn toolbar-btn" id="kn-accept-all">Aceitar todas</button>`; document.getElementById('kn-accept-all').addEventListener('click', async e => { e.currentTarget.disabled = true; try { for (const r of pending) { const v = r.prop; delete r.prop; await save(r, v); } showToast(`${pending.length} textos guardados`); refresh(); } catch (err) { showError('guardar os keynotes', err); refresh(); } }); } }
