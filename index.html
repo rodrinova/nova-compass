@@ -9,7 +9,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Compass">
 <!-- Versão da app = número do pull request que a publicou; aparece no aviso de atualização -->
-<meta name="app-version" content="304">
+<meta name="app-version" content="305">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <title>NOVA Compass</title>
 <!-- Ícone: o N ameixa com brilho no fundo preto (assets/brand/gerador/render-icons.js) -->
@@ -34759,7 +34759,8 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
           });
           // subartigos com letra que só existem no projeto (à mão ou do Revit: ILU 03a, ILU 03b…), sem variante na biblioteca
           if (cfg) {
-            const have = new Set((lib.varsOf[EL] || []).map(v => String(v.letter).toUpperCase()));
+            // letras da biblioteca e dos vãos do projeto (VE 06a…) já têm linha própria: não as repetir (o Revit recusa códigos duplicados)
+            const have = new Set([...(lib.varsOf[EL] || []).map(v => String(v.letter).toUpperCase()), ...(cfg.arm_subs?.[EL] || []).filter(sb => sb.v).map(sb => String(sb.v).toUpperCase())]);
             const keys = new Set([...(only || []), ...(extra || []), ...Object.keys(cfg.manual || {}).map(k => String(k).replace(/\s+/g, '').toUpperCase())]);
             [...keys].filter(k => k.startsWith(EL) && /^[A-Z]$/.test(k.slice(EL.length)) && !have.has(k.slice(EL.length))).sort().forEach(k => {
               const L = k.slice(EL.length).toLowerCase(), key = mqtFull(e.code, L), id = key.toUpperCase(); if (!inMqt(id)) return;
@@ -34784,7 +34785,8 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
     // No projeto (cfg): designação, descritivo e ajustes do projeto, campos já definidos e os artigos só do projeto.
     // keys: keynotes do MQT do projeto (para levar também os subartigos que só existem no Revit/projeto, ex.: PRD 20b)
     function mqtExportKeynotes(lib, cfg = null, project = null, keys = null) {
-      const lines = mqtKnRows(lib, cfg, null, keys).map(r => r.t === 'ch' ? `${r.key}\t${r.text}` : `${r.key}\t${String(r.eff).replace(/[\t\r\n]+/g, ' ')}\t${r.parent}`);
+      const seen = new Set();
+      const lines = mqtKnRows(lib, cfg, null, keys).filter(r => { const k = String(r.t === 'ch' ? 'ch:' + r.key : r.key).replace(/\s+/g, '').toUpperCase(); if (seen.has(k)) return false; seen.add(k); return true; }).map(r => r.t === 'ch' ? `${r.key}\t${r.text}` : `${r.key}\t${String(r.eff).replace(/[\t\r\n]+/g, ' ')}\t${r.parent}`);
       const txt = lines.join('\r\n') + '\r\n';
       const buf = new Uint8Array(2 + txt.length * 2); buf[0] = 0xFF; buf[1] = 0xFE;
       for (let i = 0; i < txt.length; i++) { const c = txt.charCodeAt(i); buf[2 + i * 2] = c & 0xFF; buf[3 + i * 2] = c >> 8; }
