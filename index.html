@@ -9,7 +9,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Compass">
 <!-- Versão da app = número do pull request que a publicou; aparece no aviso de atualização -->
-<meta name="app-version" content="301">
+<meta name="app-version" content="302">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <title>NOVA Compass</title>
 <!-- Ícone: o N ameixa com brilho no fundo preto (assets/brand/gerador/render-icons.js) -->
@@ -35620,6 +35620,8 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
       if (!rvIO || reduceMotion.matches || el.classList.contains('rv') || el.closest('.is-refreshing, #pres, #quick-modal, #cmdk, .rv, .more-sheet')) return;
       const r = el.getBoundingClientRect();
       if (!r.height || r.top < window.innerHeight * 0.94) return;
+      // maior do que o ecrã (ex.: a tabela do MQT): nunca chegaria a ter 6% à vista e ficava invisível — entra logo, sem animação
+      if (r.height > window.innerHeight * 0.9) return;
       el.classList.add('rv');
       rvIO.observe(el);
     }
