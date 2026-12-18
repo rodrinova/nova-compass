@@ -9,7 +9,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Compass">
 <!-- Versão da app = número do pull request que a publicou; aparece no aviso de atualização -->
-<meta name="app-version" content="302">
+<meta name="app-version" content="303">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <title>NOVA Compass</title>
 <!-- Ícone: o N ameixa com brilho no fundo preto (assets/brand/gerador/render-icons.js) -->
@@ -4747,6 +4747,7 @@
   .mqt-table .kc { font-size: var(--fs-xs); color: var(--accent); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; letter-spacing: .01em; }
   .mqt-table .nm { font-size: var(--fs-md); font-weight: var(--fw-semibold); color: var(--text); letter-spacing: -.005em; }
   .mqt-table .tx { color: var(--text-2); max-width: 78ch; display: block; }
+  .nw-taken { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 6px; } .nw-taken .text-btn { font-size: var(--fs-sm); }
   .mqt-lbl-row { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; } .mqt-lbl-row .text-btn { font-size: 12px; }
   .mqt-table tr.mqt-sel > td { background: color-mix(in srgb, var(--accent, #714D79) 16%, transparent); }
   .mqt-table tr.mqt-sel > td:first-child { box-shadow: inset 3px 0 0 var(--accent, #714D79); }
@@ -31155,8 +31156,26 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
         if (!pk) { formError('nw-msg', 'Escreve o keynote com letras e número, ex.: TS 01 — ou deixa vazio para um artigo sem keynote.'); return; }
         const C = pk.code.toUpperCase();
         const lel = lib.elByCode[C];
-        if (lel && !lel._custom) { formError('nw-msg', `O ${mqtCodeDisp(lel.code)} já existe na biblioteca: acrescenta-o em «Artigo da biblioteca», ou usa outro número.`); return; }
-        if ((!code0 || C !== code0.toUpperCase()) && (custom[C] || custom[pk.code])) { formError('nw-msg', `O ${mqtCodeDisp(pk.code)} já existe neste MQT.`); return; }
+        // o keynote já está em uso: diz onde (biblioteca geral ou este MQT) e dá a saída — o próximo número livre, ou abrir o que existe
+        const taken = (msg, acts) => {
+          const m = $('nw-msg'); m.className = 'form-msg error';
+          m.innerHTML = `${escapeHtml(msg)}<span class="nw-taken">${acts.map((a, i) => `<button type="button" class="text-btn" data-i="${i}">${escapeHtml(a.label)}</button>`).join('')}</span>`;
+          m.querySelectorAll('[data-i]').forEach(b => b.addEventListener('click', () => acts[Number(b.dataset.i)].run()));
+        };
+        const free = mqtFreeCode(lib, custom, pk.fam || C.replace(/\d+$/, ''));
+        const useFree = { label: `Usar o ${mqtCodeDisp(free)}`, run: () => { $('nw-code').value = mqtCodeDisp(free); $('nw-code').dispatchEvent(new Event('input')); $('nw-msg').textContent = ''; $('nw-save').click(); } };
+        if (lel && !lel._custom) {
+          const inMqt = Object.values(mq.items).some(it => it.el.code.toUpperCase() === C);
+          taken(`O ${mqtCodeDisp(lel.code)} já existe na biblioteca geral (${lel.name})${inMqt ? ' e já está neste MQT' : ', mas não está neste MQT — por isso a pesquisa não o encontra'}.`,
+            [useFree, ...(inMqt ? [] : [{ label: `Acrescentar o ${mqtCodeDisp(lel.code)} da biblioteca`, run: () => openMqtManualModal(lib, cfg, mq, lel.code) }])]);
+          return;
+        }
+        if ((!code0 || C !== code0.toUpperCase()) && (custom[C] || custom[pk.code])) {
+          const ex2 = custom[C] || custom[pk.code], shown = Object.values(mq.items).some(it => it.el.code.toUpperCase() === C);
+          taken(`O ${mqtCodeDisp(pk.code)} já existe neste MQT («${ex2.name || 'sem designação'}»)${shown ? '' : ', sem quantidade nem subartigos, por isso não aparece na tabela'}.`,
+            [useFree, { label: `Abrir o ${mqtCodeDisp(pk.code)}`, run: () => openMqtArtModal(lib, cfg, mq, C) }]);
+          return;
+        }
         const chapter = $('nw-ch').value;
         const famRaw = mqtDimFamRaw(C), optOff = !!(famRaw && MQT_DIM[famRaw].opt && dimOff);
         if (famRaw && !optOff) {   // armários, vãos…: grava o artigo e os subartigos da tabela de baixo
@@ -31213,6 +31232,13 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
       if (specs.__subs) { Object.keys(specs.__subs).forEach(k => { if (mine(k)) delete specs.__subs[k]; }); if (!Object.keys(specs.__subs).length) delete specs.__subs; }
       Object.keys(specs).forEach(k => { if (!k.startsWith('__') && mine(k)) delete specs[k]; });
       return { manual: strip(cfg.manual), texts: strip(cfg.texts), names: strip(cfg.names), arm_subs: strip(cfg.arm_subs), kn_texts: strip(cfg.kn_texts), specs };
+    }
+    // Próximo keynote livre de uma família (na biblioteca geral e neste projeto): TS 08 → TS 09
+    function mqtFreeCode(lib, custom, fam) {
+      const F = String(fam || '').toUpperCase(); let n = 1;
+      const used = new Set([...lib.elements.map(e => e.code.toUpperCase()), ...Object.keys(custom || {}).map(k => k.toUpperCase())]);
+      used.forEach(c => { const m = c.match(/^([A-Z_]+)(\d+)$/); if (m && m[1] === F) n = Math.max(n, Number(m[2]) + 1); });
+      return F + String(n).padStart(2, '0');
     }
     // ---------- Rever o MQT com o Gemini (função mqt-ai) ----------
     // Poucos pontos de maior valor (80/20), do mais ao menos importante, com a cor do impacto (verde → vermelho).
