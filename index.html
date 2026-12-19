@@ -9,7 +9,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Compass">
 <!-- Versão da app = número do pull request que a publicou; aparece no aviso de atualização -->
-<meta name="app-version" content="307">
+<meta name="app-version" content="308">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <title>NOVA Compass</title>
 <!-- Ícone: o N ameixa com brilho no fundo preto (assets/brand/gerador/render-icons.js) -->
@@ -33027,7 +33027,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
       document.getElementById('mqt-xls')?.addEventListener('click', e => popMenu(e.currentTarget, [
         { label: 'Excel para concurso', sub: `Sem preços, para enviar aos empreiteiros${ex.keys.length > 1 ? ` · ${ex.keys.length} ficheiros` : ''}`, run: () => mqtExportFiles(project, ex, null) },
         { label: 'Excel com estimativa', sub: 'Com os preços de referência, só para a NOVA', run: () => mqtExportFiles(project, ex, stats) },
-        { label: 'PDF para concurso', sub: 'Igual ao Excel, com as colunas de preço em branco', run: () => mqtExportPdf(project, ex, null) },
+        { label: 'PDF para concurso', sub: 'Descarrega logo, com as colunas de preço em branco', run: () => mqtExportPdf(project, ex, null) },
         { label: 'PDF com estimativa', sub: 'Com os preços de referência, só para a NOVA', run: () => mqtExportPdf(project, ex, stats) },
         { label: 'Ficheiro de keynotes (Revit)', sub: 'O .txt pronto a carregar no Revit, com os descritivos deste projeto', run: () => mqtExportKeynotes(lib, cfg, project, mqtKnOnly(mq)) }
       ]));
@@ -35166,111 +35166,124 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
       const buf = await wb.xlsx.writeBuffer();
       mqtDownload(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `MQT_${mqtSafeName(project?.code || pname)}${bl ? '_' + mqtSafeName(bl).replace(/\s+/g, '') : ''}_${mqtRevLabel(revN)}${draft ? '_preparacao' : ''}${stats ? '_estimativa' : ''}.xlsx`);
     }
-    // PDF do MQT (com o aspeto do Excel): resumo, notas e proposta; depois o MQT. Um documento com todos os blocos.
-    function mqtExportPdf(project, ex, stats) {
-      const e = escapeHtml, pname = String(project?.name || '').replace(/<[^>]*>/g, '');
+    // PDF do MQT (com o aspeto do Excel), gerado na app e descarregado logo: resumo, notas e proposta; depois o MQT.
+    // Texto verdadeiro (pdfmake), um documento com todos os blocos. Cada artigo fica inteiro numa página; um capítulo
+    // que começa no fundo da página (menos de 35 % livre) passa para a seguinte.
+    const PDFMAKE_URLS = [['https://cdn.jsdelivr.net/npm/pdfmake@0.2.10/build/pdfmake.min.js', 'https://cdn.jsdelivr.net/npm/pdfmake@0.2.10/build/vfs_fonts.js'], ['https://cdnjs.cloudflare.com/ajax/libs/pdfmake/0.2.10/pdfmake.min.js', 'https://cdnjs.cloudflare.com/ajax/libs/pdfmake/0.2.10/vfs_fonts.js']];
+    async function loadPdfMake() {
+      if (window.pdfMake?.vfs) return window.pdfMake;
+      let err;
+      for (const [a, b] of PDFMAKE_URLS) { try { await ppLoadScript(a); await ppLoadScript(b); if (window.pdfMake?.vfs) return window.pdfMake; } catch (e) { err = e; } }
+      throw err || new Error('não foi possível carregar o gerador de PDF');
+    }
+    const mqtImgData = async (url) => { const blob = await (await fetch(url)).blob(); const d = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(blob); }); const im = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = d; }); return { d, ratio: im.naturalWidth / im.naturalHeight }; };
+    function mqtPdfDoc(project, ex, stats, imgs = {}) {
+      const pname = String(project?.name || '').replace(/<[^>]*>/g, '');
       const keys = ex.keys.length ? ex.keys : ['*'], multi = keys.length > 1, revN = ex.revN, R = mqtRevLabel(revN) + (ex.draft ? ' em preparação' : '');
       const date = new Date().toLocaleDateString('pt-PT', { day: 'numeric', month: 'long', year: 'numeric' });
-      const logo = new URL('assets/nova-logo-white-cropped.png', location.href).href, logoP = new URL('assets/nova-logo-plum-cropped.png', location.href).href;
-      const eur = v => v == null || v === '' || !isFinite(v) ? '' : Number(v).toLocaleString('pt-PT', { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: 'always' }) + ' €';
-      const qty = v => v == null || v === '' ? '' : Number(v).toLocaleString('pt-PT', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      const num = (v, d = 2) => Number(v).toLocaleString('pt-PT', { minimumFractionDigits: d, maximumFractionDigits: d, useGrouping: 'always' });
+      const eur = v => v == null || v === '' || !isFinite(v) ? '' : num(v) + ' €';
+      const qty = v => v == null || v === '' ? '' : num(v);
+      const C = { ink: '#1B1A19', soft: '#6B6660', mute: '#8A847D', line: '#E4E3DE', hair: '#EEEDE9', stone: '#F3F3F0', plum: '#714D79', band: '#4E2954', bandText: '#F2EAF1', bandSoft: '#D9C9DD', new: '#2E5C9E', rev: '#2D6A3E', del: '#9A3A33', hl: '#FFF3A3' };
+      const W = [34, '*', 22, 50, 58, 62];   // Art. · Designação · Un. · Quantidade · Preço unit. · Total
       const title = [project?.code, pname].filter(Boolean).join(' · ');
-      const band = (eyebrow, bl) => `<div class="band"><div class="top"><img src="${e(logo)}" alt="NOVA"><span>${e(date)}</span></div><div class="eb">${e(eyebrow.toUpperCase())}</div><h1>${e(title)}</h1><div class="meta">${e([bl, R, stats ? 'Preços de referência à data' : 'Para concurso'].filter(Boolean).join('   ·   '))}</div></div>`;
-      const legend = revN > 0 ? ` <span class="lg">Em ${e(mqtRevLabel(revN))}: <b class="st-new">novo</b> · <b class="st-rev">revisto</b> · <b class="st-del">retirado</b></span>` : '';
-      const blocks = keys.map((k, bi) => {
+      const PAGE_H = 841.89, MT = 40, MB = 46, INNER = PAGE_H - MT - MB;
+      const noLines = { hLineWidth: () => 0, vLineWidth: () => 0, paddingLeft: () => 0, paddingRight: () => 0, paddingTop: () => 0, paddingBottom: () => 0 };
+      const band = (eyebrow, bl) => ({ table: { widths: ['*'], body: [[{ fillColor: C.band, margin: [12, 10, 12, 12], stack: [
+        { columns: [imgs.white ? { image: 'white', height: 14, width: 14 * imgs.white.ratio } : { text: 'NOVA', bold: true, color: C.bandText, fontSize: 12 }, { text: date, alignment: 'right', fontSize: 8, color: C.bandSoft }] },
+        { text: eyebrow.toUpperCase(), fontSize: 7, bold: true, characterSpacing: .6, color: C.bandSoft, margin: [0, 16, 0, 1] },
+        { text: title, fontSize: 16, color: C.bandText },
+        { text: [bl, R, stats ? 'Preços de referência à data' : 'Para concurso'].filter(Boolean).join('   ·   '), fontSize: 8.5, color: C.bandSoft, margin: [0, 1, 0, 0] }] }]] }, layout: noLines, margin: [0, 0, 0, 8] });
+      const sec = t => ({ table: { widths: ['*'], body: [[{ text: t, fontSize: 7.5, bold: true, color: C.plum, margin: [0, 12, 0, 2] }]] }, layout: { hLineWidth: (i, n) => i === n.table.body.length ? 1.5 : 0, vLineWidth: () => 0, hLineColor: () => C.ink, paddingLeft: () => 0, paddingRight: () => 0, paddingTop: () => 0, paddingBottom: () => 0 } });
+      const totBand = (label, val, widths, at) => ({ table: { widths, body: [widths.map((_, i) => i === 1 ? { text: label, bold: true, fontSize: 10, color: C.bandText } : i === at ? { text: val, bold: true, fontSize: 10, color: C.bandText, alignment: 'right' } : { text: '' })] }, layout: { hLineWidth: () => 0, vLineWidth: () => 0, fillColor: () => C.band, paddingTop: () => 6, paddingBottom: () => 6, paddingLeft: () => 4, paddingRight: () => 4 } });
+      const colHead = () => ({ table: { widths: W, body: [['Art.', 'Designação', 'Un.', 'Quantidade', 'Preço unit.', 'Total'].map((t, i) => ({ text: t, fontSize: 7.5, bold: true, color: C.soft, alignment: i >= 3 ? 'right' : 'left' }))] }, layout: { hLineWidth: (i, n) => i === 1 ? 1.5 : 0, vLineWidth: () => 0, hLineColor: () => C.ink, paddingLeft: () => 4, paddingRight: () => 4, paddingTop: () => 3, paddingBottom: () => 3 } });
+      const rowLayout = { hLineWidth: (i, n) => i === n.table.body.length ? .5 : 0, vLineWidth: () => 0, hLineColor: () => C.hair, paddingLeft: () => 4, paddingRight: () => 4, paddingTop: () => 3, paddingBottom: () => 3 };
+      const stColor = st => st ? C[st] : null;
+      const content = [];
+      keys.forEach((k, bi) => {
         const lines = ex.src[k] || [], bl = multi ? mqtBlockLabel(k) : '';
-        // cada artigo (com os subartigos) num <tbody> que não se parte; o título do capítulo vai com o 1.º artigo e o total com o último
-        const chs = []; let cur = null, body = '', grp = '', grpCh = false, grpHead = false;
-        const flush = () => { if (grp) body += `<tbody class="ag${grpCh ? ' chs' : ''}">${grp}</tbody>`; grp = ''; grpCh = false; grpHead = false; };
-        const closeCh = () => { if (!cur) return; grp += `<tr class="sub"><td></td><td class="r">Total do capítulo ${e(String(cur.num))}</td><td></td><td></td><td></td><td class="r tt">${stats ? e(eur(cur.tot)) : ''}</td></tr><tr class="gap"><td colspan="6"></td></tr>`; chs.push(cur); };
+        const chs = [], groups = []; let cur = null, g = null;
+        const newG = () => { g = { rows: [], ch: false }; groups.push(g); return g; };
+        const closeCh = () => {
+          if (!cur || !g) return;
+          g.rows.push([{ text: '' }, { text: `Total do capítulo ${cur.num}`, alignment: 'right', fontSize: 8, color: C.soft, margin: [0, 3, 0, 0] }, '', '', '', { text: stats ? eur(cur.tot) : '', alignment: 'right', bold: true, margin: [0, 3, 0, 0] }]);
+          g.subIdx = g.rows.length - 1; chs.push(cur);
+        };
+        let headPending = false;
         lines.forEach(l => {
-          const st = l.st ? ` st-${l.st}` : '';
-          if (l.t === 'ch') { closeCh(); flush(); cur = { num: l.num, text: l.text, tot: 0 }; grpCh = grpHead = true; grp += `<tr class="ch${st}"><td>${e(String(l.num))}</td><td colspan="5">${e(String(l.text))}</td></tr>`; return; }
+          const col = stColor(l.st), deco = l.st === 'del' ? 'lineThrough' : undefined;
+          if (l.t === 'ch') {
+            closeCh(); cur = { num: l.num, text: l.text, tot: 0 };
+            newG(); g.ch = true; headPending = true;
+            g.rows.push([{ text: String(l.num), bold: true, color: col || C.plum, fillColor: C.stone }, { text: String(l.text), bold: true, fontSize: 9.5, color: col || C.ink, decoration: deco, colSpan: 5, fillColor: C.stone }, '', '', '', '']);
+            g.chIdx = 0; return;
+          }
           const main = l.t === 'art' || l.lvl === 1;
-          if (main) { if (grpHead) grpHead = false; else flush(); }
-          const notes = (l.notes || []).map(n => `<div class="nt${n.rev === revN && l.st ? ' st-' + l.st : ''}">${e(mqtNoteText(n))}</div>`).join('') + (l.res ? '<div class="nt">A considerar — sem medição</div>' : '');
-          let cells = '<td></td><td></td><td></td><td></td>';
+          if (main) { if (headPending) headPending = false; else newG(); } else if (!g) newG();
+          const hl = MQT_HL[String(l.code || '').toUpperCase()] ? C.hl : undefined;
+          const desc = [{ text: String(l.text || ''), color: col || C.ink, decoration: deco }];
+          (l.notes || []).forEach(n => desc.push({ text: '\n' + mqtNoteText(n), italics: true, fontSize: 7.5, color: n.rev === revN && l.st ? col : C.mute }));
+          if (l.res) desc.push({ text: '\nA considerar — sem medição', italics: true, fontSize: 7.5, color: C.mute });
+          const row = [{ text: String(l.num || ''), bold: main, color: col || (main ? C.ink : C.soft), decoration: deco, fillColor: hl }, { text: desc, margin: [l.lvl >= 2 ? (l.lvl - 1) * 10 : 0, 0, 0, 0], fillColor: hl }];
           if (l.t === 'item') {
             const sp = l.st === 'del' ? null : stats?.[String(l.full).toUpperCase()], pu = sp ? sp.med : null, tot = pu != null && !l.res ? Number(l.q || 0) * pu : null;
             if (cur && tot != null) cur.tot += tot;
-            cells = `<td class="u">${e(l.unit || '')}</td><td class="r">${l.res ? '' : e(qty(l.q))}</td><td class="r">${e(eur(pu))}</td><td class="r">${e(eur(tot))}</td>`;
-          }
-          grp += `<tr class="it${main ? ' main' : ''}${st}${MQT_HL[String(l.code || '').toUpperCase()] ? ' hl' : ''}"><td class="n">${e(String(l.num || ''))}</td><td class="d" style="padding-left:${l.lvl >= 2 ? (l.lvl - 1) * 14 + 4 : 4}px">${e(String(l.text || '')).replace(/\n/g, '<br>')}${notes}</td>${cells}</tr>`;
+            const c = (t, x = {}) => ({ text: t, color: col || C.ink, decoration: deco, fillColor: hl, ...x });
+            row.push(c(l.unit || '', { color: col || C.soft }), c(l.res ? '' : qty(l.q), { alignment: 'right' }), c(eur(pu), { alignment: 'right' }), c(eur(tot), { alignment: 'right' }));
+          } else row.push({ text: '', fillColor: hl }, { text: '', fillColor: hl }, { text: '', fillColor: hl }, { text: '', fillColor: hl });
+          g.rows.push(row);
         });
-        closeCh(); flush();
+        closeCh();
         const total = chs.reduce((t, c) => t + c.tot, 0);
-        const resumo = `${band(stats ? 'Estimativa orçamental · Resumo' : 'Mapa de Quantidades e Trabalhos · Resumo', bl)}
-          <p class="ind">${stats ? 'Preços de referência da NOVA, atualizados à data. Uso interno.' : 'Os totais por capítulo resultam dos preços unitários preenchidos no Mapa de Quantidades e Trabalhos.'}</p>
-          <div class="sec">RESUMO${bl ? ' · ' + e(bl.toUpperCase()) : ''}</div>
-          <table class="rs">${chs.map(c => `<tr><td class="cn">${e(String(c.num))}</td><td>${e(c.text)}</td><td class="r">${stats ? e(eur(c.tot)) : ''}</td></tr>`).join('')}
-          <tr class="tot"><td></td><td>Total (sem IVA)</td><td class="r">${stats ? e(eur(total)) : ''}</td></tr></table>
-          <p class="iva">Aos valores acresce IVA à taxa legal em vigor.</p>
-          ${stats ? '' : `<div class="sec">NOTAS</div><ol class="notas">${MQT_NOTAS.map(t => `<li>${e(t)}</li>`).join('')}</ol>
-          <div class="sec">PROPOSTA</div><table class="prop">${['Empreiteiro', 'Data', 'Assinatura'].map(x => `<tr><td>${x}</td><td></td></tr>`).join('')}</table>`}`;
-        const mqt = `<div class="pb">${band(stats ? 'Estimativa orçamental · Mapa de Quantidades e Trabalhos' : 'Mapa de Quantidades e Trabalhos', bl)}
-          <p class="ind">${stats ? 'Preços de referência da NOVA, atualizados à data. Uso interno.' : 'Preencher os preços unitários; os totais resultam da quantidade pelo preço unitário.'}${legend}</p>
-          <table class="mq"><thead><tr><th>Art.</th><th>Designação</th><th>Un.</th><th class="r">Quantidade</th><th class="r">Preço unit.</th><th class="r">Total</th></tr></thead>${body}
-          <tbody class="ag"><tr class="gap"><td colspan="6"></td></tr><tr class="tot"><td></td><td>Total (sem IVA)</td><td></td><td></td><td></td><td class="r">${stats ? e(eur(total)) : ''}</td></tr></tbody></table></div>`;
-        return `<div class="${bi ? 'pb' : ''}">${resumo}</div>${mqt}`;
-      }).join('');
+        // ---- resumo, notas e proposta ----
+        if (bi) content.push({ text: '', pageBreak: 'before' });
+        content.push(band(stats ? 'Estimativa orçamental · Resumo' : 'Mapa de Quantidades e Trabalhos · Resumo', bl));
+        content.push({ text: stats ? 'Preços de referência da NOVA, atualizados à data. Uso interno.' : 'Os totais por capítulo resultam dos preços unitários preenchidos no Mapa de Quantidades e Trabalhos.', fontSize: 8, color: C.soft, margin: [0, 0, 0, 4] });
+        content.push(sec('RESUMO' + (bl ? ' · ' + bl.toUpperCase() : '')));
+        const RW = [34, '*', 90];
+        content.push({ table: { widths: RW, body: chs.map(c => [{ text: String(c.num), bold: true, color: C.plum }, c.text, { text: stats ? eur(c.tot) : '', alignment: 'right' }]) }, layout: { hLineWidth: (i) => i ? .5 : 0, vLineWidth: () => 0, hLineColor: () => C.hair, paddingLeft: () => 4, paddingRight: () => 4, paddingTop: () => 3, paddingBottom: () => 3 } });
+        content.push(totBand('Total (sem IVA)', stats ? eur(total) : '', RW, 2));
+        content.push({ text: 'Aos valores acresce IVA à taxa legal em vigor.', italics: true, fontSize: 7.5, color: C.mute, margin: [0, 3, 0, 0] });
+        if (!stats) {
+          content.push(sec('NOTAS'));
+          content.push({ ol: MQT_NOTAS.map(t => ({ text: t, margin: [0, 0, 0, 3] })), fontSize: 8.5, margin: [0, 4, 0, 0] });
+          content.push(sec('PROPOSTA'));
+          content.push({ table: { widths: [80, '*'], body: ['Empreiteiro', 'Data', 'Assinatura'].map(x => [{ text: x, color: C.soft, fontSize: 8.5, margin: [0, 14, 0, 0] }, { text: '' }]) }, layout: { hLineWidth: (i) => i ? .5 : 0, vLineWidth: () => 0, hLineColor: (i) => C.line, paddingLeft: () => 0, paddingRight: () => 0, paddingTop: () => 4, paddingBottom: () => 2 }, unbreakable: true });
+        }
+        // ---- o MQT ----
+        content.push({ ...band(stats ? 'Estimativa orçamental · Mapa de Quantidades e Trabalhos' : 'Mapa de Quantidades e Trabalhos', bl), pageBreak: 'before', id: `mqtband-${bi}` });
+        const ind = [{ text: stats ? 'Preços de referência da NOVA, atualizados à data. Uso interno.' : 'Preencher os preços unitários; os totais resultam da quantidade pelo preço unitário.', color: C.soft }];
+        if (revN > 0) ind.push({ text: `      Em ${mqtRevLabel(revN)}:  `, color: C.soft }, { text: 'novo', bold: true, color: C.new }, { text: '  ·  ', color: C.mute }, { text: 'revisto', bold: true, color: C.rev }, { text: '  ·  ', color: C.mute }, { text: 'retirado', bold: true, color: C.del, decoration: 'lineThrough' });
+        content.push({ text: ind, fontSize: 8, margin: [0, 0, 0, 6] });
+        // um capítulo = uma tabela com o cabeçalho das colunas (repete-se na página seguinte); cada artigo é uma linha que não se parte
+        const gTable = gr => ({ table: { widths: W, body: gr.rows }, layout: { ...rowLayout, hLineWidth: (i, n) => (i === n.table.body.length || (gr.subIdx != null && i === gr.subIdx)) ? .5 : 0, paddingTop: (i) => gr.ch && i === 0 ? 5 : 3, paddingBottom: (i) => gr.ch && i === 0 ? 5 : (gr.subIdx != null && i === gr.subIdx ? 8 : 3) } });
+        const chapters = []; groups.forEach(gr => { if (gr.ch || !chapters.length) chapters.push([]); chapters[chapters.length - 1].push(gr); });
+        chapters.forEach((cg, ci) => content.push({ id: `ch-${bi}-${ci}`, margin: [0, ci ? 6 : 0, 0, 0], table: { widths: ['*'], headerRows: 1, keepWithHeaderRows: 1, dontBreakRows: true, body: [[colHead()], ...cg.map(gr => [gTable(gr)])] }, layout: noLines }));
+        content.push({ margin: [0, 8, 0, 0], unbreakable: true, stack: [totBand('Total (sem IVA)', stats ? eur(total) : '', W, 5)] });
+      });
       const foot = ['Mapa de Quantidades e Trabalhos', project?.code, pname, mqtRevLabel(revN)].filter(Boolean).join(' · ');
-      const docTitle = `MQT_${mqtSafeName(project?.code || pname)}_${mqtRevLabel(revN)}${ex.draft ? '_preparacao' : ''}${stats ? '_estimativa' : ''}`;
-      const html = `<!doctype html><html lang="pt"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${e(docTitle)}</title><style>
-        @page { size: A4; margin: 14mm 12mm 16mm; @bottom-left { content: "${foot.replace(/"/g, '')}"; font: 7.5pt Calibri, Carlito, Arial, sans-serif; color: #8A847D; } @bottom-right { content: "Página " counter(page) " de " counter(pages); font: 7.5pt Calibri, Carlito, Arial, sans-serif; color: #8A847D; } }
-        * { box-sizing: border-box; } html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-        body { font: 9.5pt/1.35 Calibri, Carlito, "Segoe UI", Arial, sans-serif; color: #1B1A19; margin: 0 auto; max-width: 820px; padding: 16px; background: #fff; }
-        .bar { position: sticky; top: 0; background: #fff; padding: 8px 0 12px; z-index: 2; } .bar button { font: inherit; font-weight: 600; padding: 8px 14px; border-radius: 8px; border: 1px solid #4E2954; background: #4E2954; color: #fff; cursor: pointer; }
-        .band { background: #4E2954; color: #F2EAF1; padding: 12px 16px 14px; margin-bottom: 10px; }
-        .band .top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; } .band img { height: 17px; } .band .top span { font-size: 8.5pt; color: #D9C9DD; }
-        .band .eb { font-size: 8pt; font-weight: 700; letter-spacing: .06em; color: #D9C9DD; } .band h1 { font-family: "Calibri Light", Calibri, Carlito, Arial, sans-serif; font-weight: 300; font-size: 18pt; margin: 2px 0 2px; } .band .meta { font-size: 9.5pt; color: #D9C9DD; }
-        .ind { font-size: 9pt; color: #6B6660; margin: 0 0 12px; } .lg { margin-left: 14px; }
-        .st-new, .st-new td { color: #2E5C9E; } .st-rev, .st-rev td { color: #2D6A3E; } .st-del, .st-del td { color: #9A3A33; text-decoration: line-through; }
-        .sec { font-size: 8.5pt; font-weight: 700; color: #714D79; border-bottom: 2px solid #1B1A19; padding: 14px 0 3px; margin-bottom: 4px; }
-        table { width: 100%; border-collapse: collapse; } td, th { padding: 4px 5px; vertical-align: top; } .r { text-align: right; white-space: nowrap; }
-        .rs td { border-bottom: 1px solid #EEEDE9; padding: 3.5px 5px; } .rs .cn { color: #714D79; font-weight: 700; width: 46px; } .rs td.r { width: 130px; }
-        tr.tot td { background: #4E2954; color: #F2EAF1; font-weight: 700; font-size: 11pt; padding: 7px 5px; }
-        .iva { font-style: italic; font-size: 8.5pt; color: #8A847D; margin: 4px 0 6px; }
-        .notas { margin: 6px 0 0; padding-left: 22px; font-size: 9pt; } .notas li { margin-bottom: 4px; padding-left: 4px; } .notas li::marker { color: #6B6660; }
-        .prop td { height: 30px; vertical-align: bottom; font-size: 9pt; color: #6B6660; } .prop td:first-child { width: 90px; } .prop td + td { border-bottom: 1px solid #E4E3DE; }
-        .pb { break-before: page; }
-        .mq thead th { font-size: 8.5pt; font-weight: 700; color: #6B6660; text-align: left; border-bottom: 2px solid #1B1A19; padding-top: 6px; } .mq thead th.r { text-align: right; }
-        .mq thead { display: table-header-group; }
-        .mq tr.ch td { background: #F3F3F0; font-weight: 700; font-size: 10pt; border-bottom: 1px solid #E4E3DE; padding: 6px 5px; break-after: avoid; } .mq tr.ch td:first-child { color: #714D79; }
-        .mq tr.it td { border-bottom: 1px solid #EEEDE9; break-inside: avoid; } .mq tr.it td.n { color: #6B6660; width: 52px; } .mq tr.it.main td { font-weight: 400; } .mq tr.it.main td.n { font-weight: 700; color: #1B1A19; }
-        .mq td.d { width: auto; } .mq td.u { color: #6B6660; width: 34px; } .mq td:nth-child(4) { width: 70px; } .mq td:nth-child(5), .mq td:nth-child(6) { width: 82px; }
-        .mq tr.hl td { background: #FFF3A3; }
-        .nt { font-style: italic; font-size: 8.5pt; color: #8A847D; margin-top: 2px; }
-        .mq tr.sub td { font-size: 9pt; color: #6B6660; padding-top: 6px; } .mq tr.sub td.tt { color: #1B1A19; font-weight: 700; border-top: 1px solid #1B1A19; }
-        .mq tr.gap td { height: 10px; padding: 0; border: 0; }
-        .mq tbody.ag { break-inside: avoid; } .mq tbody.pbr, .mq tbody.pbr > tr:first-child { break-before: page; }
-        @media print { body { max-width: none; padding: 0; } .bar { display: none; } }
-      </style></head><body><div class="bar"><button onclick="window.print()">Imprimir / guardar em PDF</button></div>${blocks}
-        <script>(function () {
-          // quebras de página: um capítulo que não cabe no resto da página começa na seguinte, se a folga que fica for pequena (< 35 %)
-          function pg() {
-            var PH = 267 * 96 / 25.4, b = document.body, st = b.getAttribute('style');
-            b.style.cssText = 'max-width:none;width:186mm;padding:0;margin:0';
-            [].forEach.call(document.querySelectorAll('.mq tbody.pbr'), function (t) { t.classList.remove('pbr'); });
-            [].forEach.call(document.querySelectorAll('.mq'), function (tb) {
-              var sec = tb.closest('.pb') || b, th = tb.tHead ? tb.tHead.offsetHeight : 0, gs = [].slice.call(tb.tBodies);
-              var y = tb.getBoundingClientRect().top - sec.getBoundingClientRect().top + th;
-              for (var i = 0; i < gs.length; i++) {
-                var g = gs[i], h = g.getBoundingClientRect().height;
-                if (g.classList.contains('chs') && y > th + 1) {
-                  var ch = h; for (var j = i + 1; j < gs.length && !gs[j].classList.contains('chs'); j++) ch += gs[j].getBoundingClientRect().height;
-                  var rem = PH - y; if (ch > rem && rem < 0.35 * PH) { g.classList.add('pbr'); y = th; }
-                }
-                if (y + h > PH && y > th + 1) y = th;
-                y += h; if (y > PH) y = th + ((y - th) % (PH - th));
-              }
-            });
-            if (st == null) b.removeAttribute('style'); else b.setAttribute('style', st);
-          }
-          window.addEventListener('beforeprint', pg); pg(); if (document.fonts && document.fonts.ready) document.fonts.ready.then(pg);
-        })();<\/script></body></html>`;
-      const w = window.open('', '_blank');
-      if (!w) { showToast('O navegador bloqueou a janela. Permite janelas deste site e tenta outra vez.', { type: 'error', ms: 7000 }); return; }
-      w.document.open(); w.document.write(html); w.document.close(); kDocBack(w);
+      return {
+        content, images: Object.fromEntries(Object.entries(imgs).filter(([, v]) => v).map(([k, v]) => [k, v.d])), pageSize: 'A4', pageMargins: [34, MT, 34, MB],
+        info: { title: `MQT ${title} ${mqtRevLabel(revN)}`, author: 'NOVA', creator: 'NOVA' },
+        defaultStyle: { fontSize: 8.5, lineHeight: 1.15, color: C.ink },
+        footer: (page, pages) => ({ margin: [34, 14, 34, 0], columns: [imgs.plum ? { image: 'plum', height: 6, width: 6 * imgs.plum.ratio, margin: [0, 1.5, 6, 0] } : { text: '', width: 0 }, { text: foot, fontSize: 7, color: C.mute }, { text: `Página ${page} de ${pages}`, alignment: 'right', fontSize: 7, color: C.mute, width: 90 }], columnGap: 6 }),
+        pageBreakBefore: (node) => {
+          // capítulo que não cabe no resto da página e começaria no último terço: passa para a seguinte
+          if (!node.id || !node.id.startsWith('ch-') || !node.startPosition || (node.pageNumbers || []).length < 2) return false;
+          return node.startPosition.top - MT > INNER * 0.65;
+        },
+      };
+    }
+    async function mqtExportPdf(project, ex, stats) {
+      try {
+        showToast('A preparar o PDF…', { ms: 2500 });
+        const [pm, white, plum] = await Promise.all([loadPdfMake(), mqtImgData('assets/nova-logo-white-cropped.png').catch(() => null), mqtImgData('assets/nova-logo-plum-cropped.png').catch(() => null)]);
+        const dd = mqtPdfDoc(project, ex, stats, { white, plum });
+        const pname = String(project?.name || '').replace(/<[^>]*>/g, '');
+        const name = `MQT_${mqtSafeName(project?.code || pname)}_${mqtRevLabel(ex.revN)}${ex.draft ? '_preparacao' : ''}${stats ? '_estimativa' : ''}.pdf`;
+        const blob = await new Promise((res, rej) => { try { pm.createPdf(dd).getBlob(res); } catch (e) { rej(e); } });
+        mqtDownload(blob, name); haptic();
+      } catch (e) { showError('gerar o PDF', e); }
     }
     // Um ficheiro por bloco
     async function mqtExportFiles(project, ex, stats) {
