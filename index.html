@@ -9,7 +9,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Compass">
 <!-- Versão da app = número do pull request que a publicou; aparece no aviso de atualização -->
-<meta name="app-version" content="306">
+<meta name="app-version" content="307">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <title>NOVA Compass</title>
 <!-- Ícone: o N ameixa com brilho no fundo preto (assets/brand/gerador/render-icons.js) -->
@@ -35179,21 +35179,25 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
       const legend = revN > 0 ? ` <span class="lg">Em ${e(mqtRevLabel(revN))}: <b class="st-new">novo</b> · <b class="st-rev">revisto</b> · <b class="st-del">retirado</b></span>` : '';
       const blocks = keys.map((k, bi) => {
         const lines = ex.src[k] || [], bl = multi ? mqtBlockLabel(k) : '';
-        const chs = []; let cur = null, body = '';
-        const closeCh = () => { if (!cur) return; body += `<tr class="sub"><td></td><td class="r">Total do capítulo ${e(String(cur.num))}</td><td></td><td></td><td></td><td class="r tt">${stats ? e(eur(cur.tot)) : ''}</td></tr><tr class="gap"><td colspan="6"></td></tr>`; chs.push(cur); };
+        // cada artigo (com os subartigos) num <tbody> que não se parte; o título do capítulo vai com o 1.º artigo e o total com o último
+        const chs = []; let cur = null, body = '', grp = '', grpCh = false, grpHead = false;
+        const flush = () => { if (grp) body += `<tbody class="ag${grpCh ? ' chs' : ''}">${grp}</tbody>`; grp = ''; grpCh = false; grpHead = false; };
+        const closeCh = () => { if (!cur) return; grp += `<tr class="sub"><td></td><td class="r">Total do capítulo ${e(String(cur.num))}</td><td></td><td></td><td></td><td class="r tt">${stats ? e(eur(cur.tot)) : ''}</td></tr><tr class="gap"><td colspan="6"></td></tr>`; chs.push(cur); };
         lines.forEach(l => {
           const st = l.st ? ` st-${l.st}` : '';
-          if (l.t === 'ch') { closeCh(); cur = { num: l.num, text: l.text, tot: 0 }; body += `<tr class="ch${st}"><td>${e(String(l.num))}</td><td colspan="5">${e(String(l.text))}</td></tr>`; return; }
-          const main = l.t === 'art' || l.lvl === 1, notes = (l.notes || []).map(n => `<div class="nt${n.rev === revN && l.st ? ' st-' + l.st : ''}">${e(mqtNoteText(n))}</div>`).join('') + (l.res ? '<div class="nt">A considerar — sem medição</div>' : '');
+          if (l.t === 'ch') { closeCh(); flush(); cur = { num: l.num, text: l.text, tot: 0 }; grpCh = grpHead = true; grp += `<tr class="ch${st}"><td>${e(String(l.num))}</td><td colspan="5">${e(String(l.text))}</td></tr>`; return; }
+          const main = l.t === 'art' || l.lvl === 1;
+          if (main) { if (grpHead) grpHead = false; else flush(); }
+          const notes = (l.notes || []).map(n => `<div class="nt${n.rev === revN && l.st ? ' st-' + l.st : ''}">${e(mqtNoteText(n))}</div>`).join('') + (l.res ? '<div class="nt">A considerar — sem medição</div>' : '');
           let cells = '<td></td><td></td><td></td><td></td>';
           if (l.t === 'item') {
             const sp = l.st === 'del' ? null : stats?.[String(l.full).toUpperCase()], pu = sp ? sp.med : null, tot = pu != null && !l.res ? Number(l.q || 0) * pu : null;
             if (cur && tot != null) cur.tot += tot;
-            cells = `<td class="u">${e(l.unit || '')}</td><td class="r">${l.res ? '' : e(qty(l.q))}</td><td class="r${!stats && l.st !== 'del' ? ' in' : ''}${stats && pu == null && l.st !== 'del' ? ' miss' : ''}">${e(eur(pu))}</td><td class="r">${e(eur(tot))}</td>`;
+            cells = `<td class="u">${e(l.unit || '')}</td><td class="r">${l.res ? '' : e(qty(l.q))}</td><td class="r">${e(eur(pu))}</td><td class="r">${e(eur(tot))}</td>`;
           }
-          body += `<tr class="it${main ? ' main' : ''}${st}${MQT_HL[String(l.code || '').toUpperCase()] ? ' hl' : ''}"><td class="n">${e(String(l.num || ''))}</td><td class="d" style="padding-left:${l.lvl >= 2 ? (l.lvl - 1) * 14 + 4 : 4}px">${e(String(l.text || '')).replace(/\n/g, '<br>')}${notes}</td>${cells}</tr>`;
+          grp += `<tr class="it${main ? ' main' : ''}${st}${MQT_HL[String(l.code || '').toUpperCase()] ? ' hl' : ''}"><td class="n">${e(String(l.num || ''))}</td><td class="d" style="padding-left:${l.lvl >= 2 ? (l.lvl - 1) * 14 + 4 : 4}px">${e(String(l.text || '')).replace(/\n/g, '<br>')}${notes}</td>${cells}</tr>`;
         });
-        closeCh();
+        closeCh(); flush();
         const total = chs.reduce((t, c) => t + c.tot, 0);
         const resumo = `${band(stats ? 'Estimativa orçamental · Resumo' : 'Mapa de Quantidades e Trabalhos · Resumo', bl)}
           <p class="ind">${stats ? 'Preços de referência da NOVA, atualizados à data. Uso interno.' : 'Os totais por capítulo resultam dos preços unitários preenchidos no Mapa de Quantidades e Trabalhos.'}</p>
@@ -35204,9 +35208,9 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
           ${stats ? '' : `<div class="sec">NOTAS</div><ol class="notas">${MQT_NOTAS.map(t => `<li>${e(t)}</li>`).join('')}</ol>
           <div class="sec">PROPOSTA</div><table class="prop">${['Empreiteiro', 'Data', 'Assinatura'].map(x => `<tr><td>${x}</td><td></td></tr>`).join('')}</table>`}`;
         const mqt = `<div class="pb">${band(stats ? 'Estimativa orçamental · Mapa de Quantidades e Trabalhos' : 'Mapa de Quantidades e Trabalhos', bl)}
-          <p class="ind">${stats ? 'Preços de referência da NOVA, atualizados à data. Uso interno.' : 'Preencher apenas os preços unitários, nas células assinaladas.'}${legend}</p>
-          <table class="mq"><thead><tr><th>Art.</th><th>Designação</th><th>Un.</th><th class="r">Quantidade</th><th class="r">Preço unit.</th><th class="r">Total</th></tr></thead><tbody>${body}
-          <tr class="gap"><td colspan="6"></td></tr><tr class="tot"><td></td><td>Total (sem IVA)</td><td></td><td></td><td></td><td class="r">${stats ? e(eur(total)) : ''}</td></tr></tbody></table></div>`;
+          <p class="ind">${stats ? 'Preços de referência da NOVA, atualizados à data. Uso interno.' : 'Preencher os preços unitários; os totais resultam da quantidade pelo preço unitário.'}${legend}</p>
+          <table class="mq"><thead><tr><th>Art.</th><th>Designação</th><th>Un.</th><th class="r">Quantidade</th><th class="r">Preço unit.</th><th class="r">Total</th></tr></thead>${body}
+          <tbody class="ag"><tr class="gap"><td colspan="6"></td></tr><tr class="tot"><td></td><td>Total (sem IVA)</td><td></td><td></td><td></td><td class="r">${stats ? e(eur(total)) : ''}</td></tr></tbody></table></div>`;
         return `<div class="${bi ? 'pb' : ''}">${resumo}</div>${mqt}`;
       }).join('');
       const foot = ['Mapa de Quantidades e Trabalhos', project?.code, pname, mqtRevLabel(revN)].filter(Boolean).join(' · ');
@@ -35234,13 +35238,36 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
         .mq tr.ch td { background: #F3F3F0; font-weight: 700; font-size: 10pt; border-bottom: 1px solid #E4E3DE; padding: 6px 5px; break-after: avoid; } .mq tr.ch td:first-child { color: #714D79; }
         .mq tr.it td { border-bottom: 1px solid #EEEDE9; break-inside: avoid; } .mq tr.it td.n { color: #6B6660; width: 52px; } .mq tr.it.main td { font-weight: 400; } .mq tr.it.main td.n { font-weight: 700; color: #1B1A19; }
         .mq td.d { width: auto; } .mq td.u { color: #6B6660; width: 34px; } .mq td:nth-child(4) { width: 70px; } .mq td:nth-child(5), .mq td:nth-child(6) { width: 82px; }
-        .mq td.in { background: #FBF4E2; outline: 1px solid #E8D7A8; outline-offset: -2px; } .mq td.miss { background: #F6E1DF; }
         .mq tr.hl td { background: #FFF3A3; }
         .nt { font-style: italic; font-size: 8.5pt; color: #8A847D; margin-top: 2px; }
         .mq tr.sub td { font-size: 9pt; color: #6B6660; padding-top: 6px; } .mq tr.sub td.tt { color: #1B1A19; font-weight: 700; border-top: 1px solid #1B1A19; }
         .mq tr.gap td { height: 10px; padding: 0; border: 0; }
+        .mq tbody.ag { break-inside: avoid; } .mq tbody.pbr, .mq tbody.pbr > tr:first-child { break-before: page; }
         @media print { body { max-width: none; padding: 0; } .bar { display: none; } }
-      </style></head><body><div class="bar"><button onclick="window.print()">Imprimir / guardar em PDF</button></div>${blocks}</body></html>`;
+      </style></head><body><div class="bar"><button onclick="window.print()">Imprimir / guardar em PDF</button></div>${blocks}
+        <script>(function () {
+          // quebras de página: um capítulo que não cabe no resto da página começa na seguinte, se a folga que fica for pequena (< 35 %)
+          function pg() {
+            var PH = 267 * 96 / 25.4, b = document.body, st = b.getAttribute('style');
+            b.style.cssText = 'max-width:none;width:186mm;padding:0;margin:0';
+            [].forEach.call(document.querySelectorAll('.mq tbody.pbr'), function (t) { t.classList.remove('pbr'); });
+            [].forEach.call(document.querySelectorAll('.mq'), function (tb) {
+              var sec = tb.closest('.pb') || b, th = tb.tHead ? tb.tHead.offsetHeight : 0, gs = [].slice.call(tb.tBodies);
+              var y = tb.getBoundingClientRect().top - sec.getBoundingClientRect().top + th;
+              for (var i = 0; i < gs.length; i++) {
+                var g = gs[i], h = g.getBoundingClientRect().height;
+                if (g.classList.contains('chs') && y > th + 1) {
+                  var ch = h; for (var j = i + 1; j < gs.length && !gs[j].classList.contains('chs'); j++) ch += gs[j].getBoundingClientRect().height;
+                  var rem = PH - y; if (ch > rem && rem < 0.35 * PH) { g.classList.add('pbr'); y = th; }
+                }
+                if (y + h > PH && y > th + 1) y = th;
+                y += h; if (y > PH) y = th + ((y - th) % (PH - th));
+              }
+            });
+            if (st == null) b.removeAttribute('style'); else b.setAttribute('style', st);
+          }
+          window.addEventListener('beforeprint', pg); pg(); if (document.fonts && document.fonts.ready) document.fonts.ready.then(pg);
+        })();<\/script></body></html>`;
       const w = window.open('', '_blank');
       if (!w) { showToast('O navegador bloqueou a janela. Permite janelas deste site e tenta outra vez.', { type: 'error', ms: 7000 }); return; }
       w.document.open(); w.document.write(html); w.document.close(); kDocBack(w);
