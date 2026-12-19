@@ -9,7 +9,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Compass">
 <!-- Versão da app = número do pull request que a publicou; aparece no aviso de atualização -->
-<meta name="app-version" content="308">
+<meta name="app-version" content="309">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <title>NOVA Compass</title>
 <!-- Ícone: o N ameixa com brilho no fundo preto (assets/brand/gerador/render-icons.js) -->
@@ -35042,13 +35042,13 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
         cols: [{ width: 8.5 }, { width: 70 }, { width: 6.5 }, { width: 12 }, { width: 14 }, { width: 15.5 }],
         eyebrow: stats ? 'Estimativa orçamental · Resumo' : 'Mapa de Quantidades e Trabalhos · Resumo',
         title: [project?.code, pname].filter(Boolean).join(' · '),
-        meta: [bl, R, stats ? 'Preços de referência à data' : 'Para concurso'].filter(Boolean).join('   ·   '),
+        meta: [bl, R].filter(Boolean).join('   ·   '),
       });
       const ws = await xlSheet(wb, SN, {
         cols: [{ width: 8.5 }, { width: 70 }, { width: 6.5 }, { width: 12 }, { width: 14 }, { width: 15.5 }, { width: 14, hidden: true }],
         eyebrow: stats ? 'Estimativa orçamental · Mapa de Quantidades e Trabalhos' : 'Mapa de Quantidades e Trabalhos',
         title: [project?.code, pname].filter(Boolean).join(' · '),
-        meta: [bl, R, stats ? 'Preços de referência à data' : 'Para concurso'].filter(Boolean).join('   ·   '),
+        meta: [bl, R].filter(Boolean).join('   ·   '),
       });
       // indicações (e a legenda das cores das revisões)
       const ind = ws.getCell(9, 1);
@@ -35179,7 +35179,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
     const mqtImgData = async (url) => { const blob = await (await fetch(url)).blob(); const d = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(blob); }); const im = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = d; }); return { d, ratio: im.naturalWidth / im.naturalHeight }; };
     function mqtPdfDoc(project, ex, stats, imgs = {}) {
       const pname = String(project?.name || '').replace(/<[^>]*>/g, '');
-      const keys = ex.keys.length ? ex.keys : ['*'], multi = keys.length > 1, revN = ex.revN, R = mqtRevLabel(revN) + (ex.draft ? ' em preparação' : '');
+      const keys = ex.keys.length ? ex.keys : ['*'], multi = keys.length > 1, revN = mqtExportRev(ex).revN, R = mqtRevLabel(revN);
       const date = new Date().toLocaleDateString('pt-PT', { day: 'numeric', month: 'long', year: 'numeric' });
       const num = (v, d = 2) => Number(v).toLocaleString('pt-PT', { minimumFractionDigits: d, maximumFractionDigits: d, useGrouping: 'always' });
       const eur = v => v == null || v === '' || !isFinite(v) ? '' : num(v) + ' €';
@@ -35193,11 +35193,12 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
         { columns: [imgs.white ? { image: 'white', height: 14, width: 14 * imgs.white.ratio } : { text: 'NOVA', bold: true, color: C.bandText, fontSize: 12 }, { text: date, alignment: 'right', fontSize: 8, color: C.bandSoft }] },
         { text: eyebrow.toUpperCase(), fontSize: 7, bold: true, characterSpacing: .6, color: C.bandSoft, margin: [0, 16, 0, 1] },
         { text: title, fontSize: 16, color: C.bandText },
-        { text: [bl, R, stats ? 'Preços de referência à data' : 'Para concurso'].filter(Boolean).join('   ·   '), fontSize: 8.5, color: C.bandSoft, margin: [0, 1, 0, 0] }] }]] }, layout: noLines, margin: [0, 0, 0, 8] });
+        { text: [bl, R].filter(Boolean).join('   ·   '), fontSize: 8.5, color: C.bandSoft, margin: [0, 1, 0, 0] }] }]] }, layout: noLines, margin: [0, 0, 0, 8] });
       const sec = t => ({ table: { widths: ['*'], body: [[{ text: t, fontSize: 7.5, bold: true, color: C.plum, margin: [0, 12, 0, 2] }]] }, layout: { hLineWidth: (i, n) => i === n.table.body.length ? 1.5 : 0, vLineWidth: () => 0, hLineColor: () => C.ink, paddingLeft: () => 0, paddingRight: () => 0, paddingTop: () => 0, paddingBottom: () => 0 } });
       const totBand = (label, val, widths, at) => ({ table: { widths, body: [widths.map((_, i) => i === 1 ? { text: label, bold: true, fontSize: 10, color: C.bandText } : i === at ? { text: val, bold: true, fontSize: 10, color: C.bandText, alignment: 'right' } : { text: '' })] }, layout: { hLineWidth: () => 0, vLineWidth: () => 0, fillColor: () => C.band, paddingTop: () => 6, paddingBottom: () => 6, paddingLeft: () => 4, paddingRight: () => 4 } });
-      const colHead = () => ({ table: { widths: W, body: [['Art.', 'Designação', 'Un.', 'Quantidade', 'Preço unit.', 'Total'].map((t, i) => ({ text: t, fontSize: 7.5, bold: true, color: C.soft, alignment: i >= 3 ? 'right' : 'left' }))] }, layout: { hLineWidth: (i, n) => i === 1 ? 1.5 : 0, vLineWidth: () => 0, hLineColor: () => C.ink, paddingLeft: () => 4, paddingRight: () => 4, paddingTop: () => 3, paddingBottom: () => 3 } });
-      const rowLayout = { hLineWidth: (i, n) => i === n.table.body.length ? .5 : 0, vLineWidth: () => 0, hLineColor: () => C.hair, paddingLeft: () => 4, paddingRight: () => 4, paddingTop: () => 3, paddingBottom: () => 3 };
+      const colHead = () => ({ table: { widths: W, body: [['Art.', 'Designação', 'Un.', 'Quantidade', 'Preço unit.', 'Total'].map((t, i) => ({ text: t, fontSize: 7.5, bold: true, color: C.soft, alignment: i >= 3 ? 'right' : 'left' }))] }, layout: { hLineWidth: (i, n) => i === 1 ? 1.5 : 0, vLineWidth: vLine, vLineColor: () => C.line, hLineColor: () => C.ink, paddingLeft: () => 4, paddingRight: () => 4, paddingTop: () => 3, paddingBottom: () => 3 } });
+      const vLine = (i, n) => i > 0 && i < n.table.widths.length ? .5 : 0;
+      const rowLayout = { hLineWidth: (i, n) => i === n.table.body.length ? .5 : 0, vLineWidth: vLine, vLineColor: () => C.line, hLineColor: () => C.hair, paddingLeft: () => 4, paddingRight: () => 4, paddingTop: () => 3, paddingBottom: () => 3 };
       const stColor = st => st ? C[st] : null;
       const content = [];
       keys.forEach((k, bi) => {
@@ -35241,19 +35242,19 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
         content.push({ text: stats ? 'Preços de referência da NOVA, atualizados à data. Uso interno.' : 'Os totais por capítulo resultam dos preços unitários preenchidos no Mapa de Quantidades e Trabalhos.', fontSize: 8, color: C.soft, margin: [0, 0, 0, 4] });
         content.push(sec('RESUMO' + (bl ? ' · ' + bl.toUpperCase() : '')));
         const RW = [34, '*', 90];
-        content.push({ table: { widths: RW, body: chs.map(c => [{ text: String(c.num), bold: true, color: C.plum }, c.text, { text: stats ? eur(c.tot) : '', alignment: 'right' }]) }, layout: { hLineWidth: (i) => i ? .5 : 0, vLineWidth: () => 0, hLineColor: () => C.hair, paddingLeft: () => 4, paddingRight: () => 4, paddingTop: () => 3, paddingBottom: () => 3 } });
+        content.push({ table: { widths: RW, body: chs.map(c => [{ text: String(c.num), bold: true, color: C.plum }, c.text, { text: stats ? eur(c.tot) : '', alignment: 'right' }]) }, layout: { hLineWidth: (i) => i ? .5 : 0, vLineWidth: vLine, vLineColor: () => C.line, hLineColor: () => C.hair, paddingLeft: () => 4, paddingRight: () => 4, paddingTop: () => 3, paddingBottom: () => 3 } });
         content.push(totBand('Total (sem IVA)', stats ? eur(total) : '', RW, 2));
         content.push({ text: 'Aos valores acresce IVA à taxa legal em vigor.', italics: true, fontSize: 7.5, color: C.mute, margin: [0, 3, 0, 0] });
+        if (stats && revN > 0) content.push({ text: [{ text: 'Cores das revisões do MQT: ', color: C.soft }, { text: 'azul', bold: true, color: C.new }, ' para artigos novos, ', { text: 'verde', bold: true, color: C.rev }, ' para artigos revistos e ', { text: 'vermelho rasurado', bold: true, color: C.del, decoration: 'lineThrough' }, ' para artigos retirados, com a nota da revisão em itálico.'], fontSize: 8, margin: [0, 14, 0, 0] });
         if (!stats) {
-          content.push(sec('NOTAS'));
-          content.push({ ol: MQT_NOTAS.map(t => ({ text: t, margin: [0, 0, 0, 3] })), fontSize: 8.5, margin: [0, 4, 0, 0] });
+          content.push({ ...sec('NOTAS'), pageBreak: 'before' });
+          content.push({ ol: [...MQT_NOTAS, { text: [{ text: 'Cores das revisões do MQT: ', color: C.soft }, { text: 'azul', bold: true, color: C.new }, ' para artigos novos, ', { text: 'verde', bold: true, color: C.rev }, ' para artigos revistos e ', { text: 'vermelho rasurado', bold: true, color: C.del, decoration: 'lineThrough' }, ' para artigos retirados, com a nota da revisão em itálico.'] }].map(t => typeof t === 'string' ? { text: t, margin: [0, 0, 0, 3] } : { ...t, margin: [0, 0, 0, 3] }), fontSize: 8.5, margin: [0, 4, 0, 0] });
           content.push(sec('PROPOSTA'));
           content.push({ table: { widths: [80, '*'], body: ['Empreiteiro', 'Data', 'Assinatura'].map(x => [{ text: x, color: C.soft, fontSize: 8.5, margin: [0, 14, 0, 0] }, { text: '' }]) }, layout: { hLineWidth: (i) => i ? .5 : 0, vLineWidth: () => 0, hLineColor: (i) => C.line, paddingLeft: () => 0, paddingRight: () => 0, paddingTop: () => 4, paddingBottom: () => 2 }, unbreakable: true });
         }
         // ---- o MQT ----
         content.push({ ...band(stats ? 'Estimativa orçamental · Mapa de Quantidades e Trabalhos' : 'Mapa de Quantidades e Trabalhos', bl), pageBreak: 'before', id: `mqtband-${bi}` });
         const ind = [{ text: stats ? 'Preços de referência da NOVA, atualizados à data. Uso interno.' : 'Preencher os preços unitários; os totais resultam da quantidade pelo preço unitário.', color: C.soft }];
-        if (revN > 0) ind.push({ text: `      Em ${mqtRevLabel(revN)}:  `, color: C.soft }, { text: 'novo', bold: true, color: C.new }, { text: '  ·  ', color: C.mute }, { text: 'revisto', bold: true, color: C.rev }, { text: '  ·  ', color: C.mute }, { text: 'retirado', bold: true, color: C.del, decoration: 'lineThrough' });
         content.push({ text: ind, fontSize: 8, margin: [0, 0, 0, 6] });
         // um capítulo = uma tabela com o cabeçalho das colunas (repete-se na página seguinte); cada artigo é uma linha que não se parte
         const gTable = gr => ({ table: { widths: W, body: gr.rows }, layout: { ...rowLayout, hLineWidth: (i, n) => (i === n.table.body.length || (gr.subIdx != null && i === gr.subIdx)) ? .5 : 0, paddingTop: (i) => gr.ch && i === 0 ? 5 : 3, paddingBottom: (i) => gr.ch && i === 0 ? 5 : (gr.subIdx != null && i === gr.subIdx ? 8 : 3) } });
@@ -35285,13 +35286,18 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
         mqtDownload(blob, name); haptic();
       } catch (e) { showError('gerar o PDF', e); }
     }
+    // A revisão que o ficheiro leva: sem alterações desde a última revisão fechada, é essa (ex.: R00); com alterações, a seguinte
+    function mqtExportRev(ex) {
+      const changed = Object.values(ex.src || {}).some(ls => (ls || []).some(l => l.st || (l.notes || []).some(n => n.rev === ex.revN)));
+      return ex.draft && ex.revN > 0 && !changed ? { revN: ex.revN - 1, draft: false } : { revN: ex.revN, draft: false };
+    }
     // Um ficheiro por bloco
     async function mqtExportFiles(project, ex, stats) {
       try {
         const keys = ex.keys.length ? ex.keys : ['*'];
         showToast(keys.length > 1 ? `A preparar ${keys.length} ficheiros…` : 'A preparar o Excel…', { ms: 2000 });
         for (let i = 0; i < keys.length; i++) {
-          await mqtExportExcel(project, ex.src[keys[i]] || [], { stats, revN: ex.revN, draft: ex.draft, block: keys.length > 1 ? keys[i] : null });
+          const rv = mqtExportRev(ex); await mqtExportExcel(project, ex.src[keys[i]] || [], { stats, revN: rv.revN, draft: rv.draft, block: keys.length > 1 ? keys[i] : null });
           if (i < keys.length - 1) await new Promise(res => setTimeout(res, 700));
         }
         haptic();
