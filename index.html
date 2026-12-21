@@ -9,7 +9,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Compass">
 <!-- Versão da app = número do pull request que a publicou; aparece no aviso de atualização -->
-<meta name="app-version" content="310">
+<meta name="app-version" content="311">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <title>NOVA Compass</title>
 <!-- Ícone: o N ameixa com brilho no fundo preto (assets/brand/gerador/render-icons.js) -->
@@ -32381,6 +32381,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
         (byKey[full] ||= []).push(r);
         if (r.b) blocksSet.add(r.b);
       });
+      const armLinked = {};
       const add = (el, letter, typeKey, block, qty, source, extra) => {
         const full = mqtFull(el.code, letter);
         const key = full.toUpperCase() + (typeKey ? '|' + typeKey : '');
@@ -32417,17 +32418,25 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
           let q = mqtRowQty(r, field);
           if (q == null) { issues.noField[full] = { k: full, need: MQT_FIELD_LABEL[field] || 'Largura e altura' }; return; }
           got++;
-          let typeKey = '', extra = '';
-          if (r._pan) { typeKey = r._pan; extra = ''; }   // as medidas ficam no título do sub-subartigo
+          let typeKey = '', extra = '', armSb = null;
+          // subartigo definido à mão (medidas, nome) com a mesma letra que vem do Revit (SES 04a…): o Revit dá a quantidade,
+          // o subartigo dá a designação e as medidas
+          if (letter && !r._pan) armSb = (cfg.arm_subs?.[code] || []).find(sb => String(sb.v || '').toUpperCase() === letter) || null;
+          if (armSb) { typeKey = '~' + String(armSb.id).padStart(3, '0'); const dh = mqtArmSubDims(armSb), rest = mqtArmSubRest(armSb); extra = dh ? (rest ? ' — ' + rest : '') : ' — ' + mqtArmSubText(armSb, code); (armLinked[code] ||= new Set()).add(letter); }
+          else if (r._pan) { typeKey = r._pan; extra = ''; }   // as medidas ficam no título do sub-subartigo
           else if (el.split_by_type) {
             // vãos e peças com medidas: um subartigo por largura × altura (da tabela ou do nome do tipo, ex. «800x2100mm…»);
             // a marca de tipo do Revit (260, 261…) não diz nada a quem lê o MQT
             const W = mqtMm(r.w), H = mqtMm(r.h), m = String(r.t || '').match(/(\d{3,4})\s*[x×]\s*(\d{3,4})/i);
-            if (W && H) typeKey = `${W}x${H}`;
+            // serralharias com profundidade (floreiras, caixas…): largura × altura × profundidade
+            const D = mqtDimFamRaw(code) === 'SES' ? mqtMm(r.dp) : null;
+            if (W && H && D) typeKey = `${W}x${H}x${D}`;
+            else if (W && H) typeKey = `${W}x${H}`;
             else if (m) typeKey = `${m[1]}x${m[2]}`;
             else { typeKey = r.tm || r.t || ''; if (typeKey) extra = ` — tipo ${typeKey}`; }
           }
           const it = add(el, letter, typeKey, r.b || '', q, 'model', extra);
+          if (armSb) it.dimHead = mqtArmSubDims(armSb);
           if (r._grp) it.grp = r._grp;
           if (badVar(el, code, letter) && !described(full, code)) it.flag = 'var';
         });
@@ -32497,7 +32506,11 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
       // armários: cada subartigo à mão (dimensões e unidades) entra com a chave «~id» (fica pela ordem em que foi criado)
       Object.entries(cfg.arm_subs || {}).forEach(([code, list]) => {
         const el = lib.elByCode[String(code).toUpperCase()]; if (!el || !Array.isArray(list)) return;
-        if (modelQ[el.code.toUpperCase()]) { const h = list.reduce((t, sb) => t + Object.values(sb.q || {}).reduce((u, q) => u + (Number(q) || 0), 0), 0); if (h) overlap(el.code, h); return; }
+        // os que já vêm do Revit com a mesma letra estão ligados acima (o Revit dá a quantidade)
+        const linked = armLinked[el.code.toUpperCase()] || new Set();
+        if (linked.size) list = list.filter(sb => !linked.has(String(sb.v || '').toUpperCase()));
+        if (!list.length) return;
+        if (modelQ[el.code.toUpperCase()] && !linked.size) { const h = list.reduce((t, sb) => t + Object.values(sb.q || {}).reduce((u, q) => u + (Number(q) || 0), 0), 0); if (h) overlap(el.code, h); return; }
         list.forEach(sb => {
           // variante (VE 06a, VE 06b…): o mesmo sistema com outro funcionamento, no mesmo artigo
           const dh = mqtArmSubDims(sb), rest = mqtArmSubRest(sb);
@@ -33406,7 +33419,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
     const MQT_UP = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 7.5 6 4.5l3 3"/></svg>', MQT_DN = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5 6 7.5l3-3"/></svg>';
     const mqtFindHtml = (id, ph) => `<div class="mqt-find" role="search"><svg class="mqt-find-ic" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.6"/><path d="M10.4 10.4 13.5 13.5"/></svg><input type="text" id="${id}" name="${id}-q-${Date.now()}" class="mqt-find-in" placeholder="${escapeHtml(ph)}" autocomplete="off" autocorrect="off" autocapitalize="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" spellcheck="false" enterkeyhint="search" aria-label="${escapeHtml(ph)}"><span class="mqt-find-n" aria-live="polite"></span><span class="mqt-find-nav"><button type="button" class="mqt-find-b" data-d="-1" aria-label="Resultado anterior" title="Anterior (Shift+Enter)" disabled>${MQT_UP}</button><button type="button" class="mqt-find-b" data-d="1" aria-label="Resultado seguinte" title="Seguinte (Enter)" disabled>${MQT_DN}</button></span></div>`;
     const mqtFindNorm = t => normTxt(t).replace(/\s+/g, ' ').trim();
-    function mqtAttachFind(input, { table, rows, text, scope, onQuery, marks = true, filter = false }) {
+    function mqtAttachFind(input, { table, rows, text, scope, onQuery, marks = true, filter = false, enterOnly = false }) {
       const wrap = input.closest('.mqt-find'), out = wrap.querySelector('.mqt-find-n'), btns = wrap.querySelectorAll('.mqt-find-b');
       const idx = rows.map(tr => { const t = mqtFindNorm(text(tr)); return { tr, s: t + ' ' + t.replace(/([a-z]+) (\d)/g, '$1$2') }; });
       let hits = [], cur = -1, toks = [];
@@ -33479,17 +33492,20 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
       };
       // texto posto pelo preenchimento automático do browser ou por extensões (palavras-passe…), sem o utilizador escrever: ignora-se
       let typed = false; ['keydown', 'paste', 'drop', 'compositionstart', 'pointerdown'].forEach(ev => input.addEventListener(ev, () => { typed = true; }));
-      input.addEventListener('input', () => { if (!typed) { input.value = mqtFindQ[scope] || ''; return; } run(); });
+      // enterOnly (Keynotes): só procura ao carregar em Enter, para não saltar a página enquanto se escreve o número
+      let ranQ = null;
+      input.addEventListener('input', () => { if (!typed) { input.value = mqtFindQ[scope] || ''; return; } if (enterOnly) { mqtFindQ[scope] = input.value; if (!input.value.trim() && ranQ) { ranQ = null; run(); } return; } run(); });
       let scrT = 0; const onScroll = () => { if (!toks.length || !HL) return; clearTimeout(scrT); scrT = setTimeout(() => { if (!input.isConnected) { window.removeEventListener('scroll', onScroll); return; } paintMarks(); }, 120); };
       window.addEventListener('scroll', onScroll, { passive: true });
       input.addEventListener('keydown', e => {
+        if (enterOnly && e.key === 'Enter' && input.value !== ranQ) { e.preventDefault(); ranQ = input.value; run(); return; }
         if (e.key === 'Enter' || e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); go(cur + (e.key === 'ArrowUp' || (e.key === 'Enter' && e.shiftKey) ? -1 : 1)); }
         else if (e.key === 'Escape') { if (input.value) { e.preventDefault(); e.stopPropagation(); input.value = ''; run(); } else input.blur(); }
       });
       btns.forEach(b => b.addEventListener('click', () => { go(cur + Number(b.dataset.d)); }));
       input.addEventListener('focus', () => { wrap.classList.add('focus'); if (toks.length) input.select(); });
       input.addEventListener('blur', () => wrap.classList.remove('focus'));
-      if (mqtFindQ[scope]) { input.value = mqtFindQ[scope]; run(true); }
+      if (mqtFindQ[scope]) { input.value = mqtFindQ[scope]; ranQ = input.value; run(true); }
       return { run, clear: () => { input.value = ''; run(); clearMarks(); } };
     }
     // Ctrl/⌘+F no MQT Studio vai para a barra de procurar (em vez da do navegador)
@@ -34783,14 +34799,14 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
           const EL = e.code.toUpperCase(), nm = names[EL] || e.name, desc = clean(fill(texts[EL] ?? e.text, specs[EL]));
           const projEl = !!cfg && (texts[EL] != null || names[EL] != null);   // alterado neste projeto
           const autoRaw = clean(mqtKeynoteText(desc, nm));
-          const r = { t: 'el', key: mqtCodeDisp(e.code), id: EL, el: e, nm, desc, autoRaw, auto: mqtKnFinish(autoRaw), lib: e._custom || projEl ? null : (e.kn_text || null), proj: kt[EL] ?? kt[mqtCodeDisp(e.code).toUpperCase()] ?? null, custom: !!e._custom, parent: ch.code };
+          const r = { t: 'el', key: mqtCodeDisp(e.code), id: EL, el: e, nm, desc, autoRaw, auto: mqtKnFinish(autoRaw), lib: e._custom || projEl ? null : (e.kn_text || null), projAlt: projEl, proj: kt[EL] ?? kt[mqtCodeDisp(e.code).toUpperCase()] ?? null, custom: !!e._custom, parent: ch.code };
           rows.push(r);
           (lib.varsOf[EL] || []).forEach(v => {
             const k = mqtFull(e.code, v.letter), id = k.toUpperCase(); if (!inMqt(id)) return;
             const vd = clean(fill(texts[id] ?? v.text, { ...(specs[EL] || {}), ...(specs[id] || {}) }));
             const extra = lowFirst(vd ? mqtKeynoteText(vd, '') : (names[id] || mqtVarLabel(v)));
             const projV = projEl || (!!cfg && (texts[id] != null || names[id] != null));
-            rows.push({ t: 'var', key: k, id, v, el: e, nm: names[id] || mqtVarLabel(v), desc: vd || mqtVarLabel(v), base: r, extra, lib: projV ? null : (v.kn_text || null), proj: kt[id] ?? null, custom: !!e._custom, parent: mqtCodeDisp(e.code) });
+            rows.push({ t: 'var', key: k, id, v, el: e, nm: names[id] || mqtVarLabel(v), desc: vd || mqtVarLabel(v), base: r, extra, lib: projV ? null : (v.kn_text || null), projAlt: projV, proj: kt[id] ?? null, custom: !!e._custom, parent: mqtCodeDisp(e.code) });
           });
           // subartigos com letra que só existem no projeto (à mão ou do Revit: ILU 03a, ILU 03b…), sem variante na biblioteca
           if (cfg) {
@@ -34855,7 +34871,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
         return r.desc ? `<span class="kn-src">${cutHtml(r.desc, cur, () => mqtKnParts(r.desc))}</span>` : `<span class="muted">sem descritivo: usa a designação</span>`;
       };
       const n = rows.filter(r => r.t !== 'ch').length, adj = rows.filter(r => r.t !== 'ch' && (r.proj != null || r.lib != null)).length;
-      return `<div class="kn-bar">${mqtFindHtml('kn-find', 'Procurar keynote ou texto…')}
+      return `<div class="kn-bar">${mqtFindHtml('kn-find', 'Procurar keynote ou texto e Enter')}
           ${project ? `<div class="segmented kn-scope" role="radiogroup" aria-label="Onde guardar os ajustes"><button type="button" data-kn-scope="lib" class="active">Ajustes na biblioteca</button><button type="button" data-kn-scope="proj">Só neste projeto</button></div>` : ''}
           <button type="button" class="secondary-btn toolbar-btn mai-btn" id="kn-ai" title="O Gemini cruza o descritivo do artigo com o de cada subartigo e propõe o texto de cada keynote">✦ Propor com o Gemini</button>
           <button type="button" class="primary-btn toolbar-btn" id="kn-dl">Descarregar .txt</button></div>
@@ -34884,7 +34900,8 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
       const paint = () => { const y = window.scrollY; box.querySelector('#kn-wrap').innerHTML = mqtKnHtml(rows, { project }); window.scrollTo(0, y); wire(); };
       const save = async (r, val) => {
         const v = String(val || '').trim();
-        const sc = r.custom || !project ? (r.custom ? 'proj' : 'lib') : scope;
+        // artigo com o descritivo alterado neste projeto: o texto da biblioteca não conta aqui, por isso fica no projeto
+        const sc = r.custom || !project ? (r.custom ? 'proj' : 'lib') : (r.projAlt ? 'proj' : scope);
         const isAuto = !v || mqtKnNorm(v) === mqtKnNorm(r.auto);
         if (sc === 'lib') {
           await dbUpdate(r.v ? 'mqt_variants' : 'mqt_elements', (r.v || r.el).id, { kn_text: isAuto ? null : v }, r.v ? MOCK_MQT.variants : MOCK_MQT.elements);
@@ -34939,7 +34956,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
           tr.querySelector('[data-kn-accept]')?.addEventListener('click', async () => { try { const v = ta.value; delete r.prop; await save(r, v); refresh(); } catch (e) { showError('guardar o keynote', e); } });
           tr.querySelector('[data-kn-reject]')?.addEventListener('click', () => { delete r.prop; refresh(); });
         });
-        mqtAttachFind(document.getElementById('kn-find'), { table: tb, scope: 'kn:' + (project?.id || 'lib'), rows: [...tb.querySelectorAll('tbody tr.kn-row')], text: tr => { const r = rows[Number(tr.dataset.i)]; return `${r.key} ${r.prop ?? r.eff} ${r.desc}`; } });
+        mqtAttachFind(document.getElementById('kn-find'), { enterOnly: true, table: tb, scope: 'kn:' + (project?.id || 'lib'), rows: [...tb.querySelectorAll('tbody tr.kn-row')], text: tr => { const r = rows[Number(tr.dataset.i)]; return `${r.key} ${r.prop ?? r.eff} ${r.desc}`; } });
         document.getElementById('kn-dl')?.addEventListener('click', () => mqtExportKeynotes(lib, cfg, project, only));
         const pending = rows.filter(r => r.prop != null);
         const pb = document.getElementById('kn-props');
