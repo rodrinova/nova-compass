@@ -9,7 +9,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Compass">
 <!-- Versão da app = número do pull request que a publicou; aparece no aviso de atualização -->
-<meta name="app-version" content="316">
+<meta name="app-version" content="317">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <title>NOVA Compass</title>
 <!-- Ícone: o N ameixa com brilho no fundo preto (assets/brand/gerador/render-icons.js) -->
@@ -4973,10 +4973,10 @@
   .arm-t .arm-in:focus, .arm-t .arm-in:focus-visible { background: color-mix(in srgb, var(--accent) 8%, var(--surface)); box-shadow: inset 0 -2px 0 var(--accent); }
   .arm-t .arm-in::placeholder { color: var(--text-3); }
   .arm-t .c-n { width: 26px; text-align: center; color: var(--text-3); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
-  .arm-t .c-v { width: 92px; }
+  .arm-t .c-v { width: 128px; }
   .arm-kv { display: flex; align-items: center; height: 34px; padding-left: 6px; cursor: text; }
   .arm-kp { flex: none; color: var(--accent); font-weight: var(--fw-semibold); font-size: var(--fs-xs); line-height: 20px; white-space: nowrap; letter-spacing: .01em; }
-  .arm-t .arm-kv .arm-in { width: 1.6em; height: 20px; line-height: 20px; flex: none; padding: 0; margin: 0; font-family: inherit; letter-spacing: .01em; color: var(--accent); font-weight: var(--fw-semibold); font-size: var(--fs-xs); }
+  .arm-t .arm-kv .arm-in { width: 5.5em; height: 20px; line-height: 20px; flex: none; padding: 0; margin: 0; font-family: inherit; letter-spacing: .01em; color: var(--accent); font-weight: var(--fw-semibold); font-size: var(--fs-xs); }
   .arm-kv:focus-within { background: color-mix(in srgb, var(--accent) 8%, var(--surface)); box-shadow: inset 0 -2px 0 var(--accent); }
   .arm-kv:focus-within .arm-in { background: none; box-shadow: none; }
   .arm-t .c-l { min-width: 170px; }
@@ -30903,7 +30903,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
         ph: 'Espelho da I.S. 1', txt: 'Fornecimento e aplicação de espelho em vidro de 6 mm, c/ aresta biselada, incluindo estrutura de suporte e fixação, peças de remate, todos os trabalhos e materiais necessários ao seu perfeito acabamento, de acordo com as especificações do fabricante e os desenhos de projeto.' }
     };
     // subartigos com medidas em qualquer outro artigo (não é família: guarda-se em arm_subs como os armários e os vãos)
-    const MQT_DIM_GEN = { nome: 'Artigo', um: 'subartigo', novo: 'Novo subartigo', dims: [['l', 'Largura'], ['a', 'Altura'], ['p', 'Profundidade']], func: false, vars: false, opt: true, qh: 'Quant.', ph: 'Vão da sala', txt: '' };
+    const MQT_DIM_GEN = { nome: 'Artigo', um: 'subartigo', novo: 'Novo subartigo', dims: [['l', 'Largura'], ['a', 'Altura'], ['p', 'Profundidade']], func: false, vars: true, auto: true, opt: true, qh: 'Quant.', ph: 'Vão da sala', txt: '' };
     const MQT_FUNC = ['Fixo', 'De batente', 'Oscilobatente', 'De correr', 'Elevação e correr', 'Basculante', 'Pivotante', 'De fole', 'Guilhotina'];
     // artigos de famílias opcionais (TBA, SES) a que se fechou a tabela das dimensões: ficam artigos normais (mqtApplyCustom preenche)
     const MQT_NODIM = new Set();
@@ -31087,7 +31087,10 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
         kn(FULL, base.kn_text);
         return out;
       }
-      if (el._custom && !v) return [];
+      // subartigo com medidas escrito à mão, com o código de um da biblioteca
+      const hv = !v && String(it.typeKey || '').startsWith('~') && it.letter && !mqtIsDim(EL) ? (lib.varsOf[EL] || []).find(x => !x._proj && String(x.letter).toUpperCase() === it.letter) : null;
+      if (hv) add('over', 'Subartigo', `${it.full} · ${mqtVarLabel(hv)}`, `${it.full} · ${mqtCap(String(it.extra || '').replace(/^ — /, '')) || it.dimHead || ''} (próprio deste projeto)`, w => { const k = mqtCustomKey(w.arm_subs, EL), id = Number(it.typeKey.slice(1)); w.arm_subs[k] = w.arm_subs[k].filter(sb => Number(sb.id) !== id); if (!w.arm_subs[k].length) delete w.arm_subs[k]; if (!Object.values(mqtLast?.mq?.items || {}).some(i => i.source === 'model' && i.full === it.full)) w.manual[it.full] = {}; });
+      if (el._custom && !v) return out;
       const stdN = v ? mqtVarLabel(v) : it.typeKey && !String(it.typeKey).startsWith('~') ? it.typeKey : '', stdT = mqtSubText(lib, it, cfg.specs || {}).text;
       if (n && !mqtSame(n, stdN) && !mqtSame(n, v?.label)) add('name', 'Designação', stdN, n, del('names', K));
       if (t != null && !mqtSame(t, stdT) && !mqtSame(t, v?.text)) add('text', 'Descritivo', stdT, t, del('texts', K));
@@ -31428,7 +31431,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
       openQuickModal(ex ? (mqtNoKn(code0) ? ex.name || 'Artigo sem keynote' : `Artigo ${mqtCodeDisp(code0)}`) : 'Artigo novo', `
         <div class="field-hint" style="margin-top:0">Artigo só deste projeto, com o código que quiseres (ex.: TS 01, COZ-A). Se já existir na biblioteca, a app pergunta qual vigora. Com armários (ARM), móveis de casa de banho (MSA) e de cozinha (MCS superior, MCC completo, MCI inferior), vãos (VE, VI) e espelhos (VID), a tabela dos subartigos abre-se por baixo; nas bancadas (TBA) e serralharias (SES) também, mas podes fechá-la com o ✕.</div>
         <div class="mqt-g2">
-          <div><label class="field-label" for="nw-code">Keynote</label><input type="text" class="form-input" id="nw-code" value="${escapeHtml(code0 && !mqtNoKn(code0) ? mqtCodeDisp(code0) : '')}" placeholder="TS 01 · vazio = sem keynote" autocomplete="off"></div>
+          <div><label class="field-label" for="nw-code">Keynote</label><input type="text" class="form-input" id="nw-code" value="${escapeHtml(code0 && !mqtNoKn(code0) ? mqtCodeDisp(ex?.code || code0) : '')}" placeholder="TS 01 · vazio = sem keynote" autocomplete="off"></div>
           <div id="nw-unit-w"><label class="field-label" for="nw-unit">Unidade</label><select class="form-input" id="nw-unit">${MQT_UNITS.map(u => `<option${(ex?.unit || pre?.unit || 'un') === u ? ' selected' : ''}>${u}</option>`).join('')}</select></div>
         </div>
         <label class="field-label" for="nw-ch">Capítulo</label>
@@ -31481,7 +31484,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
           document.getElementById('quick-modal').classList.toggle('qm-wide', !!D);
           if (D && gen) {
             st.set(keepSubs, MQT_DIM_GEN, pk?.code || code0 || '');
-            $('nw-dimhint').innerHTML = 'O descritivo de cima é o geral; cada <b>subartigo</b> tem as medidas (cm) e a quantidade, na unidade do artigo. O ✕ tira os subartigos e o artigo fica com a quantidade.';
+            $('nw-dimhint').innerHTML = 'O descritivo de cima é o geral; cada <b>subartigo</b> tem o código que quiseres, as medidas (cm) e a quantidade, na unidade do artigo. O ✕ tira os subartigos e o artigo fica com a quantidade.';
             $('nw-dimbase').innerHTML = '';
           } else if (D) {
             st.set(keepSubs, fam, pk.code);
@@ -31495,7 +31498,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
             });
           }
         }
-        if (fam) st.code(pk.code);
+        if (fam || (gen && pk)) st.code(pk.code);
         $('nw-sub').hidden = !!fam;
         $('nw-save').textContent = saveLbl;
         if (!pk || fam === 'ARM') return;
@@ -31581,6 +31584,8 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
         if (!text) { formError('nw-msg', 'Escreve o descritivo do artigo.'); return; }
         const q = {}; document.querySelectorAll('.nw-q').forEach(i => { const v = numOrNull(i.value.replace(/\s/g, '')); if (v) q[i.dataset.b] = v; });
         const gen = !famRaw && genOn, genKeep = gen ? mqtDimKeep(MQT_DIM_GEN, st.get()) : [];
+        if (mqtNoKn(C)) genKeep.forEach(sb => { delete sb.v; });
+        if (genKeep.some(sb => sb.v && !mqtSubRe.test(sb.v))) { formError('nw-msg', 'O código do subartigo leva letras ou números, até 8 (ex.: a, ab, 01).'); return; }
         if (gen && !genKeep.length) { formError('nw-msg', 'Acrescenta pelo menos um subartigo (medidas e quantidade), ou tira os subartigos com o ✕.'); st.focus(); return; }
         try {
           const { w, keep: kp } = mqtPrepCode(cfg, lib, pk, code0, ex);
@@ -31839,25 +31844,35 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
     function mqtSubTable(host, { blocks, multi }) {
       let D = null, subs = [], code = '';
       const ph = (i, t) => i ? '' : t;
-      const kp = () => mqtCodeDisp(code) || D.nome;   // prefixo do keynote da variante (VE 03 → VE 03a)
+      // a coluna do código: em todos, menos nos artigos sem keynote
+      const hasV = () => !!D.vars && !mqtNoKn(code);
+      // código seguinte livre (nem nas linhas de cima, nem nos outros subartigos deste artigo); artigos com linhas antigas sem código ficam como estão
+      const nextV = () => {
+        const full = subs.filter(x => x.label || x.v || x.l || x.a || x.p || Object.keys(x.q || {}).length);
+        if (!D.auto || !hasV() || full.some(x => !x.v)) return '';
+        const used = new Set([...subs.map(x => x.v), ...((mqtLast?.lib?.varsOf[mqtNorm(code)] || []).map(v => v.letter))].map(x => String(x || '').toLowerCase()));
+        return 'abcdefghijklmnopqrstuvwxyz'.split('').find(x => !used.has(x)) || '';
+      };
+      const dot = v => v && !/^[A-Za-z]+$/.test(String(v).trim()) ? '.' : '';   // BPAi 10.01 (números com ponto), BPAi 10a
+      const kp = () => mqtCodeDisp(code) || (D.auto ? '…' : D.nome);   // prefixo do keynote da variante (VE 03 → VE 03a)
       const row = (sb, i) => `<tr data-i="${i}">
           <td class="c-n">${i + 1}</td>
-          ${D.vars ? `<td class="c-v"><label class="arm-kv"><span class="arm-kp">${escapeHtml(kp())}</span><input type="text" class="arm-in" data-f="v" maxlength="8" autocapitalize="off" spellcheck="false" placeholder="" aria-label="Variante do subartigo ${i + 1} (fica ${escapeHtml(kp())}a, ${escapeHtml(kp())}b…)" value="${escapeHtml(String(sb.v || '').toLowerCase())}"></label></td>` : ''}
+          ${hasV() ? `<td class="c-v"><label class="arm-kv"><span class="arm-kp">${escapeHtml(kp())}</span><span class="arm-kp arm-dot">${dot(sb.v)}</span><input type="text" class="arm-in" data-f="v" maxlength="8" autocapitalize="off" spellcheck="false" placeholder="" aria-label="Variante do subartigo ${i + 1} (fica ${escapeHtml(kp())}a, ${escapeHtml(kp())}b…)" value="${escapeHtml(mqtSufDisp(sb.v || ''))}"></label></td>` : ''}
           <td class="c-l"><input type="text" class="arm-in" data-f="label" placeholder="${escapeHtml(ph(i, 'ex.: ' + D.ph))}" aria-label="Designação do subartigo ${i + 1}" value="${escapeHtml(sb.label || '')}"></td>
           ${D.dims.map(([f, t]) => `<td class="c-d"><input type="text" inputmode="decimal" class="arm-in" data-f="${f}" placeholder="${ph(i, 'cm')}" aria-label="${t} do subartigo ${i + 1} (cm)" value="${escapeHtml(sb[f] ?? '')}"></td>`).join('')}
           ${D.func ? `<td class="c-f"><input type="text" class="arm-in" data-f="f" list="arm-func-list" placeholder="${escapeHtml(ph(i, 'ex.: oscilobatente'))}" aria-label="Modo de funcionamento do subartigo ${i + 1}" value="${escapeHtml(sb.f || '')}"></td>` : ''}
           ${blocks.map(b => `<td class="c-q"><input type="text" inputmode="decimal" class="arm-in" data-f="q" data-b="${escapeHtml(b)}" placeholder="${ph(i, 'un')}" aria-label="Unidades${multi ? ' em ' + escapeHtml(mqtBlockLabel(b)) : ''} do subartigo ${i + 1}" value="${sb.q?.[b] ? escapeHtml(String(sb.q[b])) : ''}"></td>`).join('')}
           <td class="c-x"><button type="button" class="arm-x" data-del aria-label="Retirar o subartigo ${i + 1}" title="Retirar">×</button></td></tr>`;
       const read = () => { host.querySelectorAll('tbody tr').forEach(r => { const sb = subs[Number(r.dataset.i)]; r.querySelectorAll('.arm-in').forEach(i => { if (i.dataset.f === 'q') { const v = numOrNull(i.value.replace(/\s/g, '')); if (v) (sb.q ||= {})[i.dataset.b] = v; else if (sb.q) delete sb.q[i.dataset.b]; } else sb[i.dataset.f] = i.value.trim(); }); }); };
-      const add = () => { read(); subs.push(mqtBlankSub(Math.max(0, ...subs.map(x => Number(x.id) || 0)) + 1)); paint(); };
+      const add = () => { read(); const v = nextV(); subs.push({ ...mqtBlankSub(Math.max(0, ...subs.map(x => Number(x.id) || 0)) + 1), v }); paint(); };
       const paint = () => {
         host.innerHTML = `${D.func ? `<datalist id="arm-func-list">${MQT_FUNC.map(f => `<option value="${escapeHtml(f)}">`).join('')}</datalist>` : ''}
-          <div class="arm-tw"><table class="arm-t"><thead><tr><th class="c-n">#</th>${D.vars ? '<th class="c-v" title="Subtipo: escreve a letra (a, b…); fica um keynote próprio dentro do mesmo artigo">Keynote</th>' : ''}<th class="c-l">Designação</th>${D.dims.map(([, t]) => `<th class="c-d" title="${t} em cm">${t}</th>`).join('')}${D.func ? '<th class="c-f">Funcionamento</th>' : ''}${blocks.map(b => `<th class="c-q">${escapeHtml(multi ? mqtBlockLabel(b) : D.qh || 'Un.')}</th>`).join('')}<th class="c-x"></th></tr></thead>
+          <div class="arm-tw"><table class="arm-t"><thead><tr><th class="c-n">#</th>${hasV() ? '<th class="c-v" title="Código do subartigo: escreve o que quiseres (a, b, 01…)">Keynote</th>' : ''}<th class="c-l">Designação</th>${D.dims.map(([, t]) => `<th class="c-d" title="${t} em cm">${t}</th>`).join('')}${D.func ? '<th class="c-f">Funcionamento</th>' : ''}${blocks.map(b => `<th class="c-q">${escapeHtml(multi ? mqtBlockLabel(b) : D.qh || 'Un.')}</th>`).join('')}<th class="c-x"></th></tr></thead>
           <tbody>${subs.map(row).join('')}</tbody></table></div>
-          <div class="arm-t-foot"><button type="button" class="text-btn" data-add>+ Subartigo</button>${D.vars ? `<button type="button" class="text-btn" data-addsub>+ Subtipo (${escapeHtml(kp())}a, ${escapeHtml(kp())}b…)</button>` : ''}<span class="muted">${D.vars ? 'Subtipo: a letra na coluna Keynote (a, b…) cria o keynote próprio, no mesmo artigo · ' : ''}dimensões em cm · Enter passa à linha de baixo</span></div>`;
+          <div class="arm-t-foot"><button type="button" class="text-btn" data-add>+ Subartigo</button>${hasV() && !D.auto ? `<button type="button" class="text-btn" data-addsub>+ Subtipo (${escapeHtml(kp())}a, ${escapeHtml(kp())}b…)</button>` : ''}<span class="muted">${!hasV() ? '' : D.auto ? 'o código do subartigo é livre (a, b, 01…) · ' : 'Subtipo: o código na coluna Keynote (a, b, 01…) cria o keynote próprio, no mesmo artigo · '}dimensões em cm · Enter passa à linha de baixo</span></div>`;
       };
       host.addEventListener('click', e => {
-        if (e.target.closest('[data-add]')) { add(); host.querySelector('tbody tr:last-child .arm-in')?.focus(); return; }
+        if (e.target.closest('[data-add]')) { add(); host.querySelector(`tbody tr:last-child ${D.auto ? '[data-f="label"]' : '.arm-in'}`)?.focus(); return; }
         // subtipo: nova linha já com a letra seguinte livre (a, b, c…) — fica ARM 07a, ARM 07b… dentro do mesmo artigo
         if (e.target.closest('[data-addsub]')) {
           read();
@@ -31869,8 +31884,9 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
           paint(); host.querySelector('tbody tr:last-child .arm-in[data-f="label"]')?.focus(); return;
         }
         const d = e.target.closest('[data-del]'); if (!d) return;
-        read(); subs.splice(Number(d.closest('tr').dataset.i), 1); if (!subs.length) subs.push(mqtBlankSub(1)); paint();
+        read(); subs.splice(Number(d.closest('tr').dataset.i), 1); if (!subs.length) subs.push({ ...mqtBlankSub(1), v: nextV() }); paint();
       });
+      host.addEventListener('input', e => { if (e.target.dataset.f === 'v') e.target.previousElementSibling.textContent = dot(e.target.value); });
       host.addEventListener('keydown', e => {
         if (e.key !== 'Enter' || !e.target.matches('.arm-in')) return;
         e.preventDefault();
@@ -31882,14 +31898,14 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
       });
       return {
         get: () => { read(); return subs; },
-        set: (list, fam, c) => { if (D) read(); D = typeof fam === 'object' ? fam : MQT_DIM[fam]; code = c || ''; subs = list?.length ? list : [mqtBlankSub(1)]; paint(); },
+        set: (list, fam, c) => { if (D) read(); D = typeof fam === 'object' ? fam : MQT_DIM[fam]; code = c || ''; subs = list?.length ? list : []; if (!subs.length) subs.push({ ...mqtBlankSub(1), v: nextV() }); paint(); },
         // o keynote mudou (ex.: VE 03 → VE 04): atualiza o prefixo das variantes sem redesenhar
-        code: c => { if (!c || c === code || !D) return; code = c; host.querySelectorAll('.arm-kp').forEach(x => { x.textContent = kp(); }); },
-        focus: () => host.querySelector('tbody .arm-in')?.focus()
+        code: c => { if (!c || c === code || !D) return; code = c; host.querySelectorAll('.arm-kp:not(.arm-dot)').forEach(x => { x.textContent = kp(); }); },
+        focus: () => host.querySelector(D?.auto ? 'tbody [data-f="label"]' : 'tbody .arm-in')?.focus()
       };
     }
     // o que se guarda dos subartigos (só as linhas com alguma coisa escrita)
-    const mqtDimKeep = (D, subs) => subs.filter(sb => sb.label || sb.f || sb.v || mqtArmDim(sb.l) || mqtArmDim(sb.p) || mqtArmDim(sb.a) || Object.values(sb.q || {}).some(q => q > 0))
+    const mqtDimKeep = (D, subs) => subs.filter(sb => sb.label || sb.f || (sb.v && !D.auto) || mqtArmDim(sb.l) || mqtArmDim(sb.p) || mqtArmDim(sb.a) || Object.values(sb.q || {}).some(q => q > 0))
       .map(sb => ({ id: Number(sb.id) || 1, label: sb.label || '', l: sb.l || '', p: D.dims.some(([f]) => f === 'p') ? sb.p || '' : '', a: sb.a || '', ...(D.func && sb.f ? { f: sb.f } : {}), ...(D.vars && sb.v ? { v: /^[A-Za-z]+$/.test(sb.v) ? sb.v.toLowerCase() : sb.v } : {}), q: sb.q || {} }));
     function openMqtArmModal(lib, cfg, mq, preset, pre) {
       const custom = cfg.custom || {};
@@ -32904,7 +32920,10 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
         const linked = armLinked[el.code.toUpperCase()] || new Set();
         if (linked.size) list = list.filter(sb => !linked.has(String(sb.v || '').toUpperCase()));
         if (!list.length) return;
-        if (modelQ[el.code.toUpperCase()] && !linked.size) { const h = list.reduce((t, sb) => t + Object.values(sb.q || {}).reduce((u, q) => u + (Number(q) || 0), 0), 0); if (h) overlap(el.code, h); return; }
+        // artigo normal: um subartigo com código próprio, que o Revit não mede, conta na mesma
+        const free = !linked.size && modelQ[el.code.toUpperCase()] && !mqtIsDim(el.code) ? list.filter(sb => sb.v && !modelQF[mqtFull(el.code, sb.v).toUpperCase()]) : [];
+        if (free.length) { const h = list.filter(sb => !free.includes(sb)).reduce((t, sb) => t + Object.values(sb.q || {}).reduce((u, q) => u + (Number(q) || 0), 0), 0); if (h) overlap(el.code, h); list = free; }
+        else if (modelQ[el.code.toUpperCase()] && !linked.size) { const h = list.reduce((t, sb) => t + Object.values(sb.q || {}).reduce((u, q) => u + (Number(q) || 0), 0), 0); if (h) overlap(el.code, h); return; }
         list.forEach(sb => {
           // variante (VE 06a, VE 06b…): o mesmo sistema com outro funcionamento, no mesmo artigo
           const dh = mqtArmSubDims(sb), rest = mqtArmSubRest(sb);
@@ -32927,7 +32946,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
         const w = 1 + Number(it.el.waste_pct || 0) / 100;
         Object.keys(it.qb).forEach(b => { it.qb[b] = Math.round(it.qb[b] * w * 100) / 100; });
         it.qty = Math.round(Object.values(it.qb).reduce((t, q) => t + q, 0) * 100) / 100;
-        const d = mqtDescribe(lib, it.el, it.letter, specs, it.extra);
+        const d = mqtDescribe(lib, it.el, String(it.typeKey || '').startsWith('~') && !mqtIsDim(it.el.code) ? '' : it.letter, specs, it.extra);
         it.desc = d.text; it.missing = d.missing; it.variant = d.variant;
       });
       const seenMiss = new Set();
@@ -34761,7 +34780,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
     function openMqtGenSubsModal(lib, cfg, mq, el) {
       const EL = el.code.toUpperCase(), had = (cfg.arm_subs?.[EL] || []).length;
       openQuickModal(`Subartigos com medidas · ${mqtKnName(el)}`, `
-        <div class="field-hint" style="margin-top:0">O artigo fica com o descritivo geral; cada <b>subartigo</b> tem as medidas (cm) e a quantidade (${escapeHtml(el.unit || 'un')}). Só neste projeto. Se o Revit trouxer a medição deste keynote, vale a do Revit.</div>
+        <div class="field-hint" style="margin-top:0">O artigo fica com o descritivo geral; cada <b>subartigo</b> tem o código que quiseres, as medidas (cm) e a quantidade (${escapeHtml(el.unit || 'un')}). Só neste projeto. Se o Revit trouxer a medição do mesmo código, vale a do Revit.</div>
         <div id="gs-subs"></div>
         <div id="gs-msg" class="form-msg"></div>
         <div class="mqt-modal-acts">${had ? '<button type="button" class="secondary-btn danger-text" id="gs-del">Tirar os subartigos com medidas</button>' : '<span></span>'}<button type="button" class="primary-btn" id="gs-save">Guardar</button></div>`);
@@ -34774,9 +34793,17 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
         try { await mqtSaveCfg(mqtProjectId, { arm_subs }); closeQuickModal(); showToast(msg); renderMqt(); } catch (e) { formError('gs-msg', 'Não foi possível guardar: ' + e.message); }
       };
       document.getElementById('gs-del')?.addEventListener('click', () => put(null, 'Subartigos com medidas retirados'));
-      document.getElementById('gs-save').addEventListener('click', () => {
+      document.getElementById('gs-save').addEventListener('click', async () => {
         const keep = mqtDimKeep(MQT_DIM_GEN, st.get());
         if (!keep.length) { if (had) return put(null, 'Subartigos com medidas retirados'); formError('gs-msg', 'Acrescenta pelo menos um subartigo (medidas e quantidade).'); st.focus(); return; }
+        if (keep.some(sb => sb.v && !mqtSubRe.test(sb.v))) { formError('gs-msg', 'O código do subartigo leva letras ou números, até 8 (ex.: a, ab, 01).'); return; }
+        // código que já é de um subartigo da biblioteca: pergunta qual vigora (só na primeira vez)
+        const was = new Set((cfg.arm_subs?.[EL] || []).map(sb => String(sb.v || '').toLowerCase()));
+        for (const sb of keep) {
+          const hit = sb.v && !was.has(String(sb.v).toLowerCase()) && (lib.varsOf[EL] || []).find(v => String(v.letter).toLowerCase() === String(sb.v).toLowerCase()); if (!hit) continue;
+          if (hit._proj) { formError('gs-msg', `O ${mqtFull(el.code, sb.v)} já existe neste projeto. Escolhe outro código.`); return; }
+          if (await mqtAskClash(mqtFull(el.code, sb.v), mqtVarLabel(hit), hit.text, sb.label || mqtArmSubDims(sb), '', { recode: true, inUse: mqtInUse(EL, String(sb.v).toUpperCase()) }) !== 'own') return;
+        }
         put(keep, `${keep.length} subartigo${keep.length === 1 ? '' : 's'} com medidas`);
       });
     }
@@ -35210,6 +35237,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
           rows.push(r);
           (lib.varsOf[EL] || []).forEach(v => {
             const k = mqtFull(e.code, v.letter), id = k.toUpperCase(); if (!inMqt(id)) return;
+            if (cfg && !mqtIsDim(EL) && (cfg.arm_subs?.[EL] || []).some(sb => sb.v && String(sb.v).toUpperCase() === String(v.letter).toUpperCase())) return;
             const vd = clean(fill(texts[id] ?? v.text, { ...(specs[EL] || {}), ...(specs[id] || {}) }));
             const extra = lowFirst(vd ? mqtKeynoteText(vd, '') : (names[id] || mqtVarLabel(v)));
             const projV = projEl || (!!cfg && ((texts[id] != null && !same(texts[id], v.text)) || (names[id] != null && !same(names[id], v.label))));
