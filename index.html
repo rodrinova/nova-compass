@@ -9,7 +9,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Compass">
 <!-- Versão da app = número do pull request que a publicou; aparece no aviso de atualização -->
-<meta name="app-version" content="311">
+<meta name="app-version" content="312">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <title>NOVA Compass</title>
 <!-- Ícone: o N ameixa com brilho no fundo preto (assets/brand/gerador/render-icons.js) -->
@@ -33701,7 +33701,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
         els.forEach(e => {
           const vs = (lib.varsOf[e.code.toUpperCase()] || []).filter(x => !x._proj);
           const draft = e.text_draft || vs.some(v => v.text_draft);
-          rows.push(`<tr class="g-el${e.active === false ? ' off' : ''}${draft ? ' g-draft' : ''}" data-kind="el" data-id="${escapeHtml(e.id)}" data-ch="${escapeHtml(ch.code)}" data-fc="${escapeHtml(ch.code)}" data-s="${escapeHtml([e.code, mqtCodeDisp(e.code), e.name, e.text, vs.map(v => mqtFull(e.code, v.letter) + ' ' + v.label).join(' ')].join(' '))}">
+          rows.push(`<tr class="g-el${e.active === false ? ' off' : ''}${draft ? ' g-draft' : ''}" data-kind="el" data-id="${escapeHtml(e.id)}" data-code="${escapeHtml(e.code)}" data-ch="${escapeHtml(ch.code)}" data-fc="${escapeHtml(ch.code)}" data-s="${escapeHtml([e.code, mqtCodeDisp(e.code), e.name, e.text, vs.map(v => mqtFull(e.code, v.letter) + ' ' + v.label).join(' ')].join(' '))}">
             <td><span class="g-kc">${vs.length ? mqtFoldBtn('e:' + e.code.toUpperCase(), 'os subtipos de ' + mqtCodeDisp(e.code)) : '<span class="mqt-fold-sp"></span>'}<button type="button" class="mqt-grip" aria-label="Mover ${escapeHtml(mqtCodeDisp(e.code))} (↑ ↓)" title="Arrastar (também para outro capítulo): renumera os keynotes, em todos os projetos">${MQT_GRIP}</button>${mqtNoKn(e.code) ? '<span class="g-nokn" title="Não está no Revit: não leva keynote">sem keynote</span>' : `<input class="g-in g-code" data-f="code" value="${escapeHtml(mqtCodeDisp(e.code))}" aria-label="Keynote">`}</span></td>
             <td><input class="g-in g-name" data-f="name" value="${escapeHtml(e.name)}" aria-label="Designação">${draft ? `<span class="g-draft-tag" title="Descritivo proposto pelo Claude, ainda não revisto pela equipa. Some quando o descritivo for editado e guardado.">descritivo proposto · por rever<button type="button" class="g-draft-ok" data-draft-ok aria-label="Marcar como revisto">✓ Revisto</button></span>` : ''}</td>
             <td><select class="g-in" data-f="unit" aria-label="Unidade">${unitOpts(e.unit)}</select></td>
@@ -34066,11 +34066,12 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
       // procurar: filtra a tabela (fica o elemento com os subtipos e o capítulo) e anda pelos encontrados com ↑ ↓
       const ls = document.getElementById('mqt-lib-search');
       const libRows = [...grid.querySelectorAll('tbody tr')];
-      const elKey = r => r.dataset.kind === 'el' ? r.querySelector('[data-f="code"]').value.replace(/\s+/g, '').toUpperCase() : String(r.dataset.el).toUpperCase();
+      // elemento sem keynote (ex.: limpeza final) não tem a célula do código: usa o código guardado na linha
+      const elKey = r => r.dataset.kind === 'el' ? String(r.querySelector('[data-f="code"]')?.value ?? r.dataset.code ?? '').replace(/\s+/g, '').toUpperCase() : String(r.dataset.el).toUpperCase();
       mqtAttachFind(ls, { table: grid, scope: 'lib', marks: false, rows: libRows.filter(r => r.dataset.kind === 'el' || r.dataset.kind === 'var'), text: r => r.dataset.s || '',
         onQuery: (toks, hits) => {
           grid.classList.toggle('searching', toks.length > 0);
-          if (!toks.length) { libRows.forEach(r => { r.hidden = false; }); return; }
+          if (!toks.length || !hits.length) { libRows.forEach(r => { r.hidden = false; }); return; }   // sem resultados não se esconde nada (só o contador diz «Nada»)
           const hitEl = new Set(hits.map(h => elKey(h.tr))), hitCh = new Set(hits.map(h => h.tr.dataset.ch));
           libRows.forEach(r => { const k = r.dataset.kind; r.hidden = k === 'ch' || k === 'new' ? !hitCh.has(r.dataset.ch) : k === 'el' || k === 'var' ? !hitEl.has(elKey(r)) : true; });
         } });
@@ -34797,7 +34798,8 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
         els.forEach(e => {
           if (!inMqt(e.code)) return;
           const EL = e.code.toUpperCase(), nm = names[EL] || e.name, desc = clean(fill(texts[EL] ?? e.text, specs[EL]));
-          const projEl = !!cfg && (texts[EL] != null || names[EL] != null);   // alterado neste projeto
+          const same = (a, b) => clean(a).toLowerCase() === clean(b).toLowerCase();
+          const projEl = !!cfg && ((texts[EL] != null && !same(texts[EL], e.text)) || (names[EL] != null && !same(names[EL], e.name)));   // alterado neste projeto (igual à biblioteca não conta)
           const autoRaw = clean(mqtKeynoteText(desc, nm));
           const r = { t: 'el', key: mqtCodeDisp(e.code), id: EL, el: e, nm, desc, autoRaw, auto: mqtKnFinish(autoRaw), lib: e._custom || projEl ? null : (e.kn_text || null), projAlt: projEl, proj: kt[EL] ?? kt[mqtCodeDisp(e.code).toUpperCase()] ?? null, custom: !!e._custom, parent: ch.code };
           rows.push(r);
@@ -34805,7 +34807,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
             const k = mqtFull(e.code, v.letter), id = k.toUpperCase(); if (!inMqt(id)) return;
             const vd = clean(fill(texts[id] ?? v.text, { ...(specs[EL] || {}), ...(specs[id] || {}) }));
             const extra = lowFirst(vd ? mqtKeynoteText(vd, '') : (names[id] || mqtVarLabel(v)));
-            const projV = projEl || (!!cfg && (texts[id] != null || names[id] != null));
+            const projV = projEl || (!!cfg && ((texts[id] != null && !same(texts[id], v.text)) || (names[id] != null && !same(names[id], v.label))));
             rows.push({ t: 'var', key: k, id, v, el: e, nm: names[id] || mqtVarLabel(v), desc: vd || mqtVarLabel(v), base: r, extra, lib: projV ? null : (v.kn_text || null), projAlt: projV, proj: kt[id] ?? null, custom: !!e._custom, parent: mqtCodeDisp(e.code) });
           });
           // subartigos com letra que só existem no projeto (à mão ou do Revit: ILU 03a, ILU 03b…), sem variante na biblioteca
@@ -34900,12 +34902,13 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
       const paint = () => { const y = window.scrollY; box.querySelector('#kn-wrap').innerHTML = mqtKnHtml(rows, { project }); window.scrollTo(0, y); wire(); };
       const save = async (r, val) => {
         const v = String(val || '').trim();
-        // artigo com o descritivo alterado neste projeto: o texto da biblioteca não conta aqui, por isso fica no projeto
-        const sc = r.custom || !project ? (r.custom ? 'proj' : 'lib') : (r.projAlt ? 'proj' : scope);
+        const sc = r.custom || !project ? (r.custom ? 'proj' : 'lib') : scope;
         const isAuto = !v || mqtKnNorm(v) === mqtKnNorm(r.auto);
         if (sc === 'lib') {
           await dbUpdate(r.v ? 'mqt_variants' : 'mqt_elements', (r.v || r.el).id, { kn_text: isAuto ? null : v }, r.v ? MOCK_MQT.variants : MOCK_MQT.elements);
           (r.v || r.el).kn_text = isAuto ? null : v; mqtLibCache = null;
+          // artigo com o descritivo alterado neste projeto: aqui a biblioteca não conta, por isso o texto fica também no projeto
+          if (project && r.projAlt && !isAuto) { const kt = { ...(cfg.kn_texts || {}) }; kt[r.id] = v; cfg.kn_texts = kt; await mqtSaveCfg(mqtProjectId, { kn_texts: kt }); return 'both'; }
           if (project && cfg.kn_texts?.[r.id] != null) { const kt = { ...cfg.kn_texts }; delete kt[r.id]; cfg.kn_texts = kt; await mqtSaveCfg(mqtProjectId, { kn_texts: kt }); }
         } else {
           const kt = { ...(cfg.kn_texts || {}) }; if (r.t === 'el' && r.el) delete kt[mqtCodeDisp(r.el.code).toUpperCase()]; if (isAuto) delete kt[r.id]; else kt[r.id] = v;
@@ -34913,17 +34916,26 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
         }
       };
       const refresh = () => { const props = Object.fromEntries(rows.filter(r => r.prop != null).map(r => [r.id, r.prop])); rows = mqtKnRows(lib, cfg, only); rows.forEach(r => { if (props[r.id] != null && props[r.id] !== r.eff) r.prop = props[r.id]; }); paint(); };
-      const commit = async (r, v) => { try { delete r.prop; await save(r, v); showToast('Texto do keynote guardado'); refresh(); } catch (e) { showError('guardar o keynote', e); } };
+      const commit = async (r, v) => { try { delete r.prop; const w = await save(r, v); showToast(w === 'both' ? 'Guardado na biblioteca e neste projeto (o descritivo deste artigo foi alterado aqui)' : 'Texto do keynote guardado'); refresh(); } catch (e) { showError('guardar o keynote', e); } };
       const capFirst = x => x ? x.charAt(0).toUpperCase() + x.slice(1) : x;
       const lowFirst = x => x && !/^[A-ZÀ-Ý]{2}/.test(x) ? x.charAt(0).toLowerCase() + x.slice(1) : x;
       const tidy = x => String(x || '').replace(/[\t\r\n]+/g, ' ').replace(/\s{2,}/g, ' ').replace(/^[\s,;.:+]+|[\s,;.:]+$/g, '').trim();
       let pick = null;
       const unpick = () => { pick?.remove(); pick = null; };
       const onSel = () => setTimeout(() => {
-        const sel = window.getSelection(), txt = tidy(sel?.toString());
+        const sel = window.getSelection();
         const td = sel && sel.rangeCount && !sel.isCollapsed ? sel.getRangeAt(0).commonAncestorContainer : null;
         const cell = td && (td.nodeType === 1 ? td : td.parentElement)?.closest('.kn-d');
-        if (!txt || !cell || !box.contains(cell)) return unpick();
+        if (!cell || !box.contains(cell)) return unpick();
+        // a seleção alarga-se a palavras inteiras (selecionar «diante a» em «mediante amostra» dá «mediante amostra»)
+        const full = cell.textContent, rg = sel.getRangeAt(0), pre = document.createRange();
+        pre.selectNodeContents(cell); pre.setEnd(rg.startContainer, rg.startOffset);
+        let a0 = pre.toString().length, a1 = a0 + rg.toString().length;
+        const isW = ch => /[\p{L}\p{N}/×.,%°-]/u.test(ch) && !/[.,]/.test(ch);
+        while (a0 > 0 && isW(full[a0 - 1])) a0--;
+        while (a1 < full.length && isW(full[a1])) a1++;
+        const txt = tidy(full.slice(a0, a1));
+        if (!txt) return unpick();
         const tr = cell.closest('.kn-row'), r = rows[Number(tr.dataset.i)], ta = tr.querySelector('.kn-in');
         unpick();
         const rc = sel.getRangeAt(0).getBoundingClientRect();
