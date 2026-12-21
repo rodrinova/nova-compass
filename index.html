@@ -9,7 +9,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Compass">
 <!-- Versão da app = número do pull request que a publicou; aparece no aviso de atualização -->
-<meta name="app-version" content="312">
+<meta name="app-version" content="313">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <title>NOVA Compass</title>
 <!-- Ícone: o N ameixa com brilho no fundo preto (assets/brand/gerador/render-icons.js) -->
@@ -32231,6 +32231,10 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
         return m + 1;
       };
       const lines = [];
+      // a mesma peça com e sem profundidade (ex.: ARM 01 «1830x2500» → «1830x2500x600») é o mesmo subartigo nas revisões
+      const dimBase = k => String(k).replace(/\|(\d+x\d+)x\d+$/, '|$1');
+      Object.keys(num.sub).forEach(k => { const b = dimBase(k); if (b !== k && num.sub[b] == null) num.sub[b] = num.sub[k]; });
+      const subNum = (k, pre) => num.sub[k] ??= num.sub[dimBase(k)] ?? `${pre}.${nextIn(num.sub, pre)}`;
       const src = it => it.source === 'manual' ? 'manual' : it.source === 'derived' ? 'derived' : '';
       tree.forEach(c => {
         const chNum = num.ch[c.ch.code] ??= String(nextIn(num.ch, ''));
@@ -32262,13 +32266,13 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
             a.rows.forEach(r => {
               const g = r.it.grp || null;
               if (!g) {
-                const n = num.sub[r.it.key] ??= `${artNum}.${nextIn(num.sub, artNum)}`, l = item(r, 2, n);
+                const n = subNum(r.it.key, artNum), l = item(r, 2, n);
                 // subartigo de medidas: sem repetir a designação do artigo no texto
                 if ((mqtIsDims(r.it.typeKey) || r.it.dimHead) && String(l.text || '').trim().replace(/[;.]$/, '') === String(names[EL] || a.el.name || '').trim()) l.text = '';
                 lines.push(l); gNow = null; return;
               }
               if (g !== gNow) { gNow = g; const gk = `${EL}#${g}`; gNum = num.sub[gk] ??= `${artNum}.${nextIn(num.sub, artNum)}`; const pc = String(g).split(' · ')[0].replace(/\s+/g, '').toUpperCase(); lines.push({ dr, t: 'grp', lvl: 2, key: gk, ch: c.ch.code, code: a.el.code, nm: '', num: gNum, text: g, desc: cfg.texts?.[pc] ?? lib.elByCode[pc]?.text ?? '' }); }
-              const n = num.sub[r.it.key] ??= `${gNum}.${nextIn(num.sub, gNum)}`, l3 = item(r, 3, n);
+              const n = subNum(r.it.key, gNum), l3 = item(r, 3, n);
               if (String(l3.text || '').trim().replace(/[;.]$/, '') === String(names[EL] || a.el.name || '').trim()) l3.text = '';
               lines.push(l3);
             });
@@ -32280,7 +32284,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
         const pMap = {}; (prev.lines || []).forEach(l => { if (l.st !== 'del') pMap[l.t + ':' + l.key] = l; });
         const seen = new Set();
         lines.forEach(l => {
-          const p = pMap[l.t + ':' + l.key]; seen.add(l.t + ':' + l.key);
+          const kb = l.t + ':' + dimBase(l.key), p = pMap[l.t + ':' + l.key] || pMap[kb]; seen.add(l.t + ':' + l.key); seen.add(kb);
           l.notes = p ? (p.notes || []).map(n => ({ ...n })) : [];
           if (!p) { l.st = 'new'; if (l.t !== 'ch') l.notes.push({ rev: revN, k: 'new' }); return; }
           if (l.t === 'art' && p.text !== l.text) { l.st = 'rev'; l.notes.push({ rev: revN, k: 'txt' }); }
@@ -32428,8 +32432,8 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
             // vãos e peças com medidas: um subartigo por largura × altura (da tabela ou do nome do tipo, ex. «800x2100mm…»);
             // a marca de tipo do Revit (260, 261…) não diz nada a quem lê o MQT
             const W = mqtMm(r.w), H = mqtMm(r.h), m = String(r.t || '').match(/(\d{3,4})\s*[x×]\s*(\d{3,4})/i);
-            // serralharias com profundidade (floreiras, caixas…): largura × altura × profundidade
-            const D = mqtDimFamRaw(code) === 'SES' ? mqtMm(r.dp) : null;
+            // peças com profundidade (armários, móveis, bancadas, serralharias): largura × altura × profundidade
+            const D = MQT_DIM[mqtDimFamRaw(code)]?.dims?.some(d => d[0] === 'p') ? mqtMm(r.dp) : null;
             if (W && H && D) typeKey = `${W}x${H}x${D}`;
             else if (W && H) typeKey = `${W}x${H}`;
             else if (m) typeKey = `${m[1]}x${m[2]}`;
