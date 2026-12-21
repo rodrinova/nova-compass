@@ -9,7 +9,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Compass">
 <!-- Versão da app = número do pull request que a publicou; aparece no aviso de atualização -->
-<meta name="app-version" content="314">
+<meta name="app-version" content="315">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <title>NOVA Compass</title>
 <!-- Ícone: o N ameixa com brilho no fundo preto (assets/brand/gerador/render-icons.js) -->
@@ -33844,11 +33844,13 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
         t.focus(); t.setRangeText(`${sp}{${name}}`, s, e2, 'end'); t.dispatchEvent(new Event('input'));
         placeBar(t);
       };
-      grid.querySelectorAll('textarea.g-text').forEach(t => {
+      // a caixa abre com o texto todo; também na linha nova do «+» (openNewVar)
+      const wireText = t => {
         t.addEventListener('focus', () => { t.classList.add('open'); grow(t); showBar(t); });
         t.addEventListener('input', () => { grow(t); if (!bar.hidden && bar.__t === t) placeBar(t); });
         t.addEventListener('blur', () => { t.classList.remove('open'); t.style.height = ''; setTimeout(() => { if (document.activeElement !== t) bar.hidden = true; }, 120); });
-      });
+      };
+      grid.querySelectorAll('textarea.g-text').forEach(wireText);
       // gravar uma célula
       // descritivo proposto (escrito pelo Claude) e ainda por rever: o aviso sai ao editar e guardar, ou em «Revisto»
       // o aviso é do artigo (o principal): editar e guardar o descritivo do artigo ou de uma variante, ou «Revisto»,
@@ -33972,7 +33974,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
           <td class="g-inh">${escapeHtml(e.unit)}</td>
           <td><textarea class="g-in g-text" data-f="text" rows="1" placeholder="texto próprio (opcional)"></textarea></td>
           <td></td><td class="g-act"><button type="button" class="g-del" aria-label="Cancelar" title="Cancelar (Esc)">×</button></td>`;
-        last.after(tr);
+        last.after(tr); wireText(tr.querySelector('textarea.g-text'));
         const lab = tr.querySelector('[data-f="label"]'); lab.focus(); tr.scrollIntoView({ block: 'nearest' });
         const cancel = () => { tr.remove(); };
         tr.querySelector('.g-del').addEventListener('click', cancel);
