@@ -9,7 +9,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Compass">
 <!-- Versão da app = número do pull request que a publicou; aparece no aviso de atualização -->
-<meta name="app-version" content="313">
+<meta name="app-version" content="314">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <title>NOVA Compass</title>
 <!-- Ícone: o N ameixa com brilho no fundo preto (assets/brand/gerador/render-icons.js) -->
@@ -33962,7 +33962,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
         const g = drop.querySelector('.mqt-grid'); if (!g) return;
         g.querySelector('tr.g-newvar')?.remove();
         const C = String(code).toUpperCase();
-        const rows = [...g.querySelectorAll('tbody tr')].filter(r => (r.dataset.kind === 'el' && r.querySelector('[data-f="code"]').value.replace(/\s+/g, '').toUpperCase() === C) || (r.dataset.kind === 'var' && String(r.dataset.el).toUpperCase() === C));
+        const rows = [...g.querySelectorAll('tbody tr')].filter(r => (r.dataset.kind === 'el' && String(r.dataset.code || '').replace(/\s+/g, '').toUpperCase() === C) || (r.dataset.kind === 'var' && String(r.dataset.el).toUpperCase() === C));
         const last = rows[rows.length - 1]; if (!last) return;
         const e = lib.elByCode[C] || (mqtLibCache && mqtLibCache.elByCode[C]); if (!e) return;
         const tr = document.createElement('tr');
@@ -33996,7 +33996,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
         const tr = ev.target.closest?.('tr'); if (!tr || !['el', 'var'].includes(tr.dataset.kind)) return;
         ev.preventDefault(); ev.stopImmediatePropagation();
         ev.target.dispatchEvent(new Event('change'));
-        openNewVar(box, tr.dataset.kind === 'el' ? tr.querySelector('[data-f="code"]').value.replace(/\s+/g, '') : tr.dataset.el);
+        openNewVar(box, tr.dataset.kind === 'el' ? tr.dataset.code : tr.dataset.el);
       }, true);
       grid.querySelectorAll('tr.g-new').forEach(tr => {
         const get = f => tr.querySelector(`[data-f="${f}"]`);
