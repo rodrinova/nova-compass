@@ -9,7 +9,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Compass">
 <!-- Versão da app = número do pull request que a publicou; aparece no aviso de atualização -->
-<meta name="app-version" content="317">
+<meta name="app-version" content="318">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <title>NOVA Compass</title>
 <!-- Ícone: o N ameixa com brilho no fundo preto (assets/brand/gerador/render-icons.js) -->
@@ -31955,7 +31955,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
         <label class="field-label">Subartigos</label>
         <div id="arm-subs"></div>
         <div id="arm-msg" class="form-msg"></div>
-        ${ex ? mqtHlHtml(code0) : ''}<div class="mqt-modal-acts">${ex ? `<button type="button" class="secondary-btn danger-text" id="arm-del">Apagar o ${escapeHtml(noun)}</button>` : '<span></span>'}<button type="button" class="secondary-btn" id="arm-recode" hidden>Mudar o código…</button><button type="button" class="primary-btn" id="arm-save">Guardar</button></div>`);
+        ${ex ? mqtHlHtml(code0) : ''}<div class="mqt-modal-acts">${ex ? `<button type="button" class="secondary-btn danger-text" id="arm-del">Apagar o ${escapeHtml(noun)}</button>` : '<span></span>'}<button type="button" class="secondary-btn" id="arm-art" hidden>Editar o descritivo</button><button type="button" class="secondary-btn" id="arm-recode" hidden>Mudar o código…</button><button type="button" class="primary-btn" id="arm-save">Guardar</button></div>`);
       mqtWireHl(cfg);
       const $ = id => document.getElementById(id), txt = $('arm-text'), box = $('arm-subs');
       document.getElementById('quick-modal').classList.add('qm-wide');
@@ -31965,9 +31965,9 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
       $('arm-code')?.addEventListener('input', e => { const c = mqtDimCode(e.target.value); if (c && mqtDimFam(c) === FAM) st.code(c); });
       const paintMode = () => {
         $('arm-own').hidden = isLib; const lt = $('arm-libtxt'); lt.hidden = !isLib;
-        if (isLib) { const el = lib.elByCode[code0]; lt.innerHTML = `<span class="field-label">Descritivo geral · ${escapeHtml(mqtCodeDisp(code0))} (biblioteca)</span><p>${escapeHtml(mqtArticleText(el, cfg.specs || {}, lib).text)}</p><small class="muted">Para o ajustar só neste projeto, toca no artigo no MQT.</small>`; }
+        if (isLib) { const el = lib.elByCode[code0]; lt.innerHTML = `<span class="field-label">Descritivo geral · ${escapeHtml(mqtCodeDisp(code0))} (biblioteca)</span><p>${escapeHtml(mqtArticleText(el, cfg.specs || {}, lib).text)}</p><small class="muted">Para o ajustar só neste projeto, usa «Editar o descritivo».</small>`; }
         const r = revitN(code0); $('arm-revit').textContent = r ? `${fmtNum(r)} no modelo do Revit com este keynote (entram como subartigos por tipo).` : '';
-        $('arm-del') && ($('arm-del').hidden = isLib); $('arm-recode').hidden = !isLib;
+        $('arm-del') && ($('arm-del').hidden = isLib); $('arm-recode').hidden = $('arm-art').hidden = !isLib;
       };
       $('arm-pick').addEventListener('change', e => {
         readSubs();
@@ -31984,6 +31984,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
       });
       paintSubs(); paintMode();
       setTimeout(() => (presetCode || isLib ? st.focus() : $('arm-code')?.focus()), 60);
+      $('arm-art').addEventListener('click', () => openMqtArtModal(lib, cfg, mq, code0));
       $('arm-recode').addEventListener('click', () => openMqtRecode(lib, cfg, lib.elByCode[code0]));
       $('arm-del')?.addEventListener('click', async () => {
         if (!confirm(`Apagar o ${noun} ${mqtCodeDisp(code0)} e os seus subartigos deste MQT?`)) return;
@@ -34629,6 +34630,8 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
 
     // ---------- Artigo: completar texto, quantidade à mão, variante dos calculados ----------
     // Texto próprio do projeto: campo de texto com o descritivo atual; "Repor o standard" volta ao da biblioteca
+    // campos do descritivo que mudam de projeto para projeto (tipo de pedra, referência, cor…), sempre à vista e editáveis
+    const mqtFieldsHtml = (fields, sp) => fields.length ? `<div class="mqt-fill-art" style="margin:var(--sp-2) 0 var(--sp-3)"><label class="field-label" style="margin:0">Campos do descritivo, neste projeto</label>${fields.map(f => `<label class="mqt-fill-row"><span>${escapeHtml(f)}</span><input type="text" class="form-input mqt-spec-in" data-f="${escapeHtml(f)}" placeholder="por preencher" value="${escapeHtml(sp[f] || '')}"></label>`).join('')}</div>` : '';
     const mqtOwnTextHtml = (cur, std, own) => `<div class="mqt-own-h"><label class="field-label" for="mqt-own">Descritivo <span class="scope-lbl">neste projeto</span> ${own ? '<span class="mqt-tag own">descritivo alterado no projeto</span>' : ''}</label>
           ${own ? '<button type="button" class="secondary-btn mqt-own-reset" id="mqt-own-reset" title="Volta ao descritivo da biblioteca de keynotes e guarda">' : '<button type="button" id="mqt-own-reset" hidden>'}<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 6.5A5 5 0 1 1 3 9.5"/><path d="M3 3v3.5h3.5"/></svg>Repor o original</button></div>
         <textarea id="mqt-own" class="form-input" rows="5">${escapeHtml(cur)}</textarea>
@@ -34678,6 +34681,8 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
       return () => scope;
     }
     // Guarda no original (biblioteca): elemento ou variante; dá o artigo por revisto (ele e as variantes)
+    // só se mudou um campo do projeto (tipo de pedra…): o original não se grava nem fica dado como revisto
+    const mqtOnlyFields = (el, variant, name, text, specs, cfg) => mqtSame(name, variant ? variant.label : el.name) && mqtSame(text, (variant || el).text) && JSON.stringify(specs) !== JSON.stringify(cfg.specs || {});
     async function mqtSaveOriginal(lib, el, variant, name, text) {
       const now = new Date().toISOString();
       if (variant) await dbUpdate('mqt_variants', variant.id, { label: name || variant.label, text: text || null, text_draft: false }, MOCK_MQT.variants);
@@ -34708,10 +34713,9 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
       const fields = [...new Set([...String(own || el.text || '').matchAll(/\{([^}]+)\}/g)].map(m => m[1].trim()).filter(f => f.toLowerCase() !== 'var'))];
       const sp = cfg.specs?.[EL] || {};
       openQuickModal(`${mqtKnName(el)}`, `
-        ${mqtScopeHtml(mqtDrafted(lib, el) && !own && !cfg.names?.[EL], true)}
+        ${mqtFieldsHtml(fields, sp)}${mqtScopeHtml(mqtDrafted(lib, el) && !own && !cfg.names?.[EL], true)}
         ${mqtOwnNameHtml(cfg.names?.[EL], el.name)}
         ${mqtOwnTextHtml(own ? mqtFillFields(own, sp, []) : std, std, !!own)}
-        ${fields.length ? `<label class="field-label">Completar o texto</label>${fields.map(f => `<input type="text" class="form-input mqt-spec-in" data-f="${escapeHtml(f)}" placeholder="${escapeHtml(f)}" value="${escapeHtml(sp[f] || '')}" style="margin-bottom:6px">`).join('')}` : ''}
         <div id="mqt-it-msg" class="form-msg"></div>
         ${mqtHlHtml(EL)}<div class="mqt-modal-acts"><button type="button" class="secondary-btn danger-text" id="mqt-art-del">Tirar o artigo do MQT</button><button type="button" class="secondary-btn" id="mqt-recode">Mudar o código…</button>${armBtn}${mqtLibSubsHtml(lib, cfg, el)}${mqtSubBtnHtml(el)}<button type="button" class="primary-btn" id="mqt-it-save">Guardar</button></div>`);
       mqtWireHl(cfg);
@@ -34737,9 +34741,10 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
           if (scopeOf() === 'lib') {
             const nv = document.getElementById('mqt-own-name').value.trim(), tv = document.getElementById('mqt-own').value.trim();
             if (!nv) { formError('mqt-it-msg', 'A designação não pode ficar vazia.'); return; }
-            await mqtSaveOriginal(lib, el, null, nv, tv);
+            const onlyF = mqtOnlyFields(el, null, nv, tv, specs, cfg);
+            if (!onlyF) await mqtSaveOriginal(lib, el, null, nv, tv);
             await mqtSaveCfg(mqtProjectId, { specs });
-            closeQuickModal(); showToast(`Original de ${mqtCodeDisp(el.code)} guardado na biblioteca`); renderMqt(); return;
+            closeQuickModal(); showToast(onlyF ? 'Guardado neste projeto' : `Original de ${mqtCodeDisp(el.code)} guardado na biblioteca`); renderMqt(); return;
           }
           const shown = own ? mqtFillFields(own, sp, []) : std;
           let texts = { ...(cfg.texts || {}) };
@@ -34841,7 +34846,9 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
       const std = isSub ? mqtSubText(lib, it, cfg.specs || {}).text : it.desc;
       const own = cfg.texts?.[ownKey], hasOwn = own != null && (isSub || own !== '');
       const stdName = isSub ? (it.variant ? mqtVarLabel(it.variant) : it.typeKey && !String(it.typeKey).startsWith('~') ? it.typeKey : '') : el.name;
-      const fields = [...new Set([...(String(own || (it.variant && it.variant.text) || el.text).matchAll(/\{([^}]+)\}/g))].map(m => m[1].trim()).filter(f => f.toLowerCase() !== 'var'))];
+      // campos do subartigo e do artigo (tipo de pedra, referência…): numa linha que junta os dois, é aqui que se mudam
+      const byVar = it.variant ? Object.keys(mqtVarVals(lib, el, it.variant)).map(f => f.toLowerCase()) : [];
+      const fields = [...new Set([...mqtPhNames(own || (it.variant && it.variant.text) || (isSub ? '' : el.text)), ...(isSub ? mqtPhNames(cfg.texts?.[code] || el.text) : [])])].filter(f => f.toLowerCase() !== 'var' && !byVar.includes(f.toLowerCase()));
       const sp = { ...(cfg.specs?.[code] || {}), ...(cfg.specs?.[it.full.toUpperCase()] || {}) };
       const vars = lib.varsOf[code] || [];
       const st = stats?.[it.full.toUpperCase()];
@@ -34852,15 +34859,15 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
       const shown = hasOwn ? mqtFillFields(own, sp, []) : std;
       openQuickModal(`${it.full}${it.typeKey ? ' · ' + it.typeKey : ''} · ${it.el.name}`, `
         <div class="field-hint" style="margin-top:0">${escapeHtml(el.unit)} · ${mqtQ(it.qty)} ${it.source === 'model' ? '· vem do Revit' : it.source === 'derived' ? `· calculado a partir de ${escapeHtml((el.derive_from || []).join(', '))}` : '· à mão'}${st ? ` · referência ${escapeHtml(fmtEUR(st.med))} (${st.n} preço${st.n > 1 ? 's' : ''})` : ''}</div>
-        ${mqtScopeHtml(libOk && mqtDrafted(lib, el) && !hasOwn && !cfg.names?.[ownKey], libOk)}
+        ${mqtFieldsHtml(fields, sp)}${mqtScopeHtml(libOk && mqtDrafted(lib, el) && !hasOwn && !cfg.names?.[ownKey], libOk)}
         ${mqtOwnNameHtml(cfg.names?.[ownKey], stdName)}
         ${mqtOwnTextHtml(shown, std, hasOwn)}
-        ${fields.length ? `<label class="field-label">Completar o texto</label>${fields.map(f => `<input type="text" class="form-input mqt-spec-in" data-f="${escapeHtml(f)}" placeholder="${escapeHtml(f)}" value="${escapeHtml(sp[f] || '')}" style="margin-bottom:6px">`).join('')}` : ''}
         ${derived && vars.length ? `<label class="field-label" for="mqt-dv">Variante</label><select id="mqt-dv" class="form-input">${vars.map(v => `<option value="${escapeHtml(v.letter.toUpperCase())}"${v.letter.toUpperCase() === it.letter ? ' selected' : ''}>${escapeHtml(v.letter + ' · ' + v.label)}</option>`).join('')}<option value="off">Não entra neste projeto</option></select>` : derived ? `<label class="mqt-chk"><input type="checkbox" id="mqt-doff"> Não entra neste projeto</label>` : ''}
         ${man ? `<label class="field-label">Quantidade (${escapeHtml(el.unit)})</label>${mq.cols.map(b => `<div class="mqt-qrow"><span>${escapeHtml(mqtMulti(mq) ? mqtBlockLabel(b) : 'Quantidade')}</span><input type="text" inputmode="decimal" class="form-input mqt-man-in" data-b="${escapeHtml(b)}" value="${man[b] != null ? escapeHtml(String(man[b]).replace('.', ',')) : ''}"></div>`).join('')}` : ''}
         <div id="mqt-it-msg" class="form-msg"></div>
-        ${mqtHlHtml(code)}<div class="mqt-modal-acts"><button type="button" class="secondary-btn danger-text" id="mqt-it-del">Tirar do MQT</button>${!isSub || libVar ? '<button type="button" class="secondary-btn" id="mqt-recode">Mudar o código…</button>' : ''}${it.variant?._proj ? '<button type="button" class="secondary-btn" id="mqt-sub-edit">Editar o subtipo</button>' : mqtLibSubsHtml(lib, cfg, el) + mqtSubBtnHtml(el)}<button type="button" class="primary-btn" id="mqt-it-save">Guardar</button></div>`);
+        ${mqtHlHtml(code)}<div class="mqt-modal-acts"><button type="button" class="secondary-btn danger-text" id="mqt-it-del">Tirar do MQT</button>${isSub ? '<button type="button" class="secondary-btn" id="mqt-it-art" title="Designação e descritivo gerais do artigo">Editar o artigo</button>' : ''}${!isSub || libVar ? '<button type="button" class="secondary-btn" id="mqt-recode">Mudar o código…</button>' : ''}${it.variant?._proj ? '<button type="button" class="secondary-btn" id="mqt-sub-edit">Editar o subtipo</button>' : mqtLibSubsHtml(lib, cfg, el) + mqtSubBtnHtml(el)}<button type="button" class="primary-btn" id="mqt-it-save">Guardar</button></div>`);
       mqtWireSubBtn(lib, cfg, mq, el); mqtWireLibSubs(lib, cfg, mq, el);
+      document.getElementById('mqt-it-art')?.addEventListener('click', () => openMqtArtModal(lib, cfg, mq, el.code));
       document.getElementById('mqt-recode')?.addEventListener('click', () => openMqtRecode(lib, cfg, el, libVar));
       document.getElementById('mqt-sub-edit')?.addEventListener('click', () => openMqtSubModal(lib, cfg, mq, el.code, it.variant.letter));
       mqtWireHl(cfg);
@@ -34872,14 +34879,15 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
       document.getElementById('mqt-it-save').addEventListener('click', async () => {
         try {
           const specs = JSON.parse(JSON.stringify(cfg.specs || {}));
-          if (fields.length) { const o = specs[code] ||= {}; document.querySelectorAll('.mqt-spec-in').forEach(i => { const v = i.value.trim(); if (v) o[i.dataset.f] = v; else delete o[i.dataset.f]; }); }
+          if (fields.length) { const o = specs[code] ||= {}, os = specs[it.full.toUpperCase()]; document.querySelectorAll('.mqt-spec-in').forEach(i => { const v = i.value.trim(), f = i.dataset.f, t = it.full.toUpperCase() !== code && os?.[f] != null ? os : o; if (v) t[f] = v; else delete t[f]; }); }
           if (derived) { specs.__derived ||= {}; const dv = document.getElementById('mqt-dv'); specs.__derived[code] = dv ? dv.value : (document.getElementById('mqt-doff')?.checked ? 'off' : ''); if (!specs.__derived[code]) delete specs.__derived[code]; }
           let texts = { ...(cfg.texts || {}) };
-          const toLib = libOk && scopeOf() === 'lib';
+          const toLib = libOk && scopeOf() === 'lib'; let onlyF = false;
           if (toLib) {
             const nv = document.getElementById('mqt-own-name').value.trim(), tv = document.getElementById('mqt-own').value.trim();
             if (!nv) { formError('mqt-it-msg', 'A designação não pode ficar vazia.'); return; }
-            await mqtSaveOriginal(lib, el, libVar, nv, tv);
+            onlyF = mqtOnlyFields(el, libVar, nv, tv, specs, cfg);
+            if (!onlyF) await mqtSaveOriginal(lib, el, libVar, nv, tv);
           }
           const v = toLib ? shown.trim() : document.getElementById('mqt-own').value.trim();
           if (reset && v === std.trim()) delete texts[ownKey];
@@ -34895,7 +34903,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
           await mqtSaveCfg(mqtProjectId, patch);
           const before = cfg.texts?.[ownKey];
           closeQuickModal(); renderMqt();
-          if (toLib) showToast(`Original de ${it.full} guardado na biblioteca`);
+          if (toLib && !onlyF) showToast(`Original de ${it.full} guardado na biblioteca`);
           else if (reset && before != null && texts[ownKey] == null) showToast('Descritivo original reposto', { undo: async () => { try { await mqtSaveCfg(mqtProjectId, { texts: { ...texts, [ownKey]: before } }); renderMqt(); } catch (err) { showError('anular', err); } } });
           else showToast('Guardado');
         } catch (e) { formError('mqt-it-msg', 'Não foi possível guardar: ' + e.message); }
