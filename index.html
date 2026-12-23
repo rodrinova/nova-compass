@@ -9,7 +9,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Compass">
 <!-- Versão da app = número do pull request que a publicou; aparece no aviso de atualização -->
-<meta name="app-version" content="322">
+<meta name="app-version" content="323">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <title>NOVA Compass</title>
 <!-- Ícone: o N ameixa com brilho no fundo preto (assets/brand/gerador/render-icons.js) -->
@@ -35329,6 +35329,8 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
       }
       return end && end !== '.' ? t : t + '.';
     }
+    // o texto do keynote acaba sempre com ponto final (escolhido, escrito, proposto ou já gravado), sem mexer no resto
+    const mqtKnDot = t => { t = String(t ?? '').replace(/\s+/g, ' ').trim().replace(/[\s,;:]+$/, ''); return !t || /[.!?…]$/.test(t) ? t : t + '.'; };
     const mqtKnNorm = x => String(x || '').replace(/\s+/g, ' ').trim().replace(/[.\s]+$/, '').toLowerCase();
     // Partes do descritivo para o realce: o que sai no início (ação), o que entra no keynote e o que sai no fim (fecho)
     function mqtKnParts(text) {
@@ -35398,9 +35400,9 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
         });
       });
       // o automático do subartigo vem do que vale no artigo (incluindo o ajuste do artigo)
-      rows.forEach(r => { if (r.t === 'el') r.eff = r.proj ?? r.lib ?? r.auto; });
+      rows.forEach(r => { if (r.t === 'el') r.eff = mqtKnDot(r.proj ?? r.lib ?? r.auto); });
       // (do artigo sem o remate: o «e» e o ponto final vão para o fim do texto do subartigo)
-      rows.forEach(r => { if (r.t === 'var') { const b = r.base.proj ?? r.base.lib; r.auto = mqtKnFinish(sub(b != null ? String(b).replace(/[.\s]+$/, '') : r.base.autoRaw, r.extra)); r.eff = r.proj ?? r.lib ?? r.auto; } });
+      rows.forEach(r => { if (r.t === 'var') { const b = r.base.proj ?? r.base.lib; r.auto = mqtKnFinish(sub(b != null ? String(b).replace(/[.\s]+$/, '') : r.base.autoRaw, r.extra)); r.eff = mqtKnDot(r.proj ?? r.lib ?? r.auto); } });
       return rows;
     }
     // Ficheiro de keynotes para o Revit: chave ⇥ texto ⇥ pai (UTF-16 com BOM, como o Revit gosta), pronto a carregar.
@@ -35470,7 +35472,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
       }
       const paint = () => { const y = window.scrollY; box.querySelector('#kn-wrap').innerHTML = mqtKnHtml(rows, { project }); window.scrollTo(0, y); wire(); };
       const save = async (r, val) => {
-        const v = String(val || '').trim();
+        const v = mqtKnDot(val);
         const sc = r.custom || !project ? (r.custom ? 'proj' : 'lib') : scope;
         const isAuto = !v || mqtKnNorm(v) === mqtKnNorm(r.auto);
         if (sc === 'lib') {
