@@ -9,7 +9,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Compass">
 <!-- Versão da app = número do pull request que a publicou; aparece no aviso de atualização -->
-<meta name="app-version" content="323">
+<meta name="app-version" content="324">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <title>NOVA Compass</title>
 <!-- Ícone: o N ameixa com brilho no fundo preto (assets/brand/gerador/render-icons.js) -->
@@ -32184,57 +32184,175 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
       if (/^volume/.test(n)) return 'v';
       return null;
     }
-    // "12,35 m²" / "1 234.5" / "12500 mm" → número na unidade base (m, m², m³)
-    function mqtNum(raw, field, headUnit) {
-      let s = String(raw ?? '').trim();
+    // "12,35 m²" / "1 234.5" / "12500 mm" → número na unidade base (m, m², m³). dec = separador decimal da coluna, se já se sabe.
+    // Só aceita um número sozinho: «48+48 mm», «Piso 1» ou, numa área, «48 mm» não são medições.
+    const MQT_UNIT_RE = /(mm|cm|m)\s*([²³23])?\s*$|(?:ml|m\.l\.|un|uni|unid|und|pcs)\.?\s*$/i;
+    function mqtNum(raw, field, headUnit, dec) {
+      let s = String(raw ?? '').replace(/[\u00a0\u202f]/g, ' ').trim();
       if (!s) return null;
-      const unit = (s.match(/(mm|cm|m)\s*[²³23]?\s*$/i) || [])[0] || headUnit || '';
-      s = s.replace(/[^\d.,\-]/g, '');
-      if (!s || !/\d/.test(s)) return null;
+      const um = s.match(MQT_UNIT_RE);
+      if (um) s = s.slice(0, um.index).trim();
+      if (um && um[1] && !um[2] && (field === 'a' || field === 'v')) return null;
+      if (!/^[-+]?[\d.,][\d\s.,']*$/.test(s) || !/\d/.test(s)) return null;
+      s = s.replace(/[\s'+]/g, '');
       const lc = s.lastIndexOf(','), ld = s.lastIndexOf('.');
       if (lc > -1 && ld > -1) s = lc > ld ? s.replace(/\./g, '').replace(',', '.') : s.replace(/,/g, '');
-      else if (lc > -1) s = (s.match(/,/g).length > 1 ? s.replace(/,/g, '') : s.replace(',', '.'));
-      else if ((s.match(/\./g) || []).length > 1) s = s.replace(/\./g, '');
+      else if (lc > -1) s = (s.match(/,/g).length > 1 || (dec === '.' && /,\d{3}$/.test(s)) ? s.replace(/,/g, '') : s.replace(',', '.'));
+      else if ((s.match(/\./g) || []).length > 1 || (dec === ',' && /\.\d{3}$/.test(s))) s = s.replace(/\./g, '');
       let v = Number(s);
       if (!isFinite(v)) return null;
-      const u = unit.toLowerCase().replace(/\s/g, '');
-      if (field === 'len' || field === 'p' || field === 'w' || field === 'h' || field === 'dp' || field === 'e') { if (u.startsWith('mm')) v /= 1000; else if (u.startsWith('cm')) v /= 100; }
-      if (field === 'a') { if (u.startsWith('mm')) v /= 1e6; else if (u.startsWith('cm')) v /= 1e4; }
-      if (field === 'v') { if (u.startsWith('mm')) v /= 1e9; else if (u.startsWith('cm')) v /= 1e6; }
+      const u = ((um && um[1]) || headUnit || '').toLowerCase();
+      if (['len', 'p', 'w', 'h', 'dp', 'e'].includes(field)) { if (u === 'mm') v /= 1000; else if (u === 'cm') v /= 100; }
+      if (field === 'a') { if (u === 'mm') v /= 1e6; else if (u === 'cm') v /= 1e4; }
+      if (field === 'v') { if (u === 'mm') v /= 1e9; else if (u === 'cm') v /= 1e6; }
       return v;
+    }
+    // vírgula ou ponto decimal nesta coluna? (só quando não há dúvida)
+    const mqtDecOf = vals => { let c = 0, p = 0; vals.forEach(v => { const s = String(v || '').replace(/[^\d.,]/g, ''); if (/\.\d+,\d+$/.test(s) || /^\d+,\d{1,2}$/.test(s)) c++; else if (/,\d+\.\d+$/.test(s) || /^\d+\.\d{1,2}$/.test(s)) p++; }); return c && !p ? ',' : p && !c ? '.' : null; };
+    // ---------- Reconhecer as colunas: pelo nome (mesmo com diferenças ou gralhas) e pelo que têm dentro ----------
+    const MQT_HEAD_WORDS = {
+      k: /keynote|notas?(?:de)?chave|chavede?nota|codigo|^cod|^ref(?:erencia)?$|^art(?:igo)?s?$|^item$|^mqt/,
+      a: /area|superficie|^sup$|^m2$|squaremet/, v: /volume|^vol$|^m3$|cubic/, p: /perimet/,
+      len: /comprimento|^compr?$|length|extensao|^ml$|metroslineares|desenvolvimentolinear/,
+      n: /contagem|contador|^count|quantidade|quantity|^qtd|^qtde|^qty|^quant|^num(?:ero)?(?:de)?(?:pecas|elementos|unidades)?$|^n(?:o|r|umero)?$|unidades|^unids?$|^un$|^pecas?$|elementos$/,
+      w: /largura|^larg|width/, h: /altura|^alt$|height/, dp: /profundidade|^prof$|depth/, e: /espessura|^esp$|thickness/,
+      tm: /marcad[eo]?tipo|typemark/, t: /tipo|type|familia|family|designacao|descricao|description|^nome$/, c: /categoria|category/,
+      l: /nivel|level|^piso|andar|restricao(?:de)?base|restricaoinferior|baseconstraint|storey|floor$/, b: /bloco|block|edificio|building|^fracao$|^lote$/
+    };
+    const MQT_NOT_LEVEL = /superior|top|desloc|offset|elevac|altura|height|tipo|type/;
+    const mqtLev = (a, b) => { if (Math.abs(a.length - b.length) > 2) return 9; let p = Array.from({ length: b.length + 1 }, (_, j) => j); for (let i = 1; i <= a.length; i++) { const q = [i]; for (let j = 1; j <= b.length; j++) q[j] = Math.min(p[j] + 1, q[j - 1] + 1, p[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); p = q; } return p[b.length]; };
+    // quão certo é o nome da coluna para cada campo (10 = igual, 9 = conhecido, 6 = contém, 5 = quase igual)
+    function mqtHeadScores(raw) {
+      const n = mqtNormHead(raw), o = {}, set = (k, v) => { if (v > (o[k] || 0)) o[k] = v; };
+      const u = String(raw || '').trim().toLowerCase().replace(/\s/g, ''); if (u === 'm²') set('a', 9); if (u === 'm³') set('v', 9);
+      if (!n) return o;
+      const known = mqtHeadKey(raw); if (known) set(known, MQT_HEADS[known].includes(n) ? 10 : 9);
+      Object.entries(MQT_HEAD_WORDS).forEach(([k, re]) => { if (re.test(n) && !(k === 'l' && MQT_NOT_LEVEL.test(n)) && !(k === 't' && /marca|mark/.test(n))) set(k, 6); });
+      if (n.length >= 4 && !known) Object.entries(MQT_HEADS).forEach(([k, list]) => list.forEach(w => { if (w.length >= 4 && mqtLev(n, w) <= (w.length >= 8 ? 2 : 1)) set(k, 5); }));
+      return o;
+    }
+    const MQT_NUMF = ['a', 'v', 'len', 'n', 'p', 'w', 'h', 'dp', 'e'];
+    // keynote no início do texto: «PRD 10a, dupla placa standard, 48mm» → PRD 10a (e o resto é a descrição)
+    function mqtLeadKey(raw, lib) {
+      const s = String(raw || '').trim(); if (!s) return null;
+      const known = k => { const pk = mqtParseKey(k, lib || undefined); return !!(pk && !pk.bad && /^[\w.\-]{0,8}$/.test(pk.letter || '') && lib?.elByCode[pk.code]); };
+      if (known(s)) return { k: s, rest: '', known: true };
+      const m = s.match(/^([A-Za-z]{2,6}\s?[-.]?\s?\d{1,3}(?:[.\-_]?[A-Za-z])?)(?=$|[\s,;:|–—(\-])\s*[,;:|–—\-]*\s*(.*)$/);
+      return m ? { k: m[1], rest: m[2], known: known(m[1]), sep: /^\s*[,;|]/.test(s.slice(m[1].length)) } : null;
+    }
+    const mqtLvlRe = /^edi\b|^edi-|\bn[ií]vel\b|\blevel\b|\bpiso\b|\bcave\b|r\/?c\b|r[ée]s[- ]do[- ]ch[ãa]o|cobertura|\bandar\b|-(?:nl|el)-/i;
+    // o que há numa coluna: percentagens sobre as células preenchidas
+    function mqtColProfile(vals, lib) {
+      const v = vals.map(x => String(x || '').trim()).filter(Boolean), N = v.length || 1, sh = f => v.filter(f).length / N;
+      const unit = re => sh(x => re.test(x) && mqtNum(x, 'x') != null);
+      return { N: v.length, key: sh(x => { const q = mqtLeadKey(x, lib); return !!q && (q.rest === '' || q.known || q.sep); }), num: sh(x => mqtNum(x, 'x') != null), m2: unit(/m\s*[²2]\s*$/i), m3: unit(/m\s*[³3]\s*$/i), lin: unit(/(?:mm|cm|m|ml)\s*$/i), int: sh(x => /^\d+$/.test(x)), lvl: sh(x => mqtLvlRe.test(x)), set: new Set(v) };
+    }
+    function mqtGuessCols(heads, data, lib) {
+      const nC = Math.max(...heads.map(r => r.length), 0), cand = [];
+      const prof = Array.from({ length: nC }, (_, c) => mqtColProfile(data.map(r => r[c]), lib));
+      for (let c = 0; c < nC; c++) {
+        const p = prof[c], sc = {};
+        heads.forEach(r => Object.entries(mqtHeadScores(r[c])).forEach(([k, s]) => { if (s > (sc[k] || 0)) sc[k] = s; }));
+        const has = Object.keys(sc).length > 0;
+        if (p.N) {
+          // a unidade manda: uma coluna «Quantidade» com m² é uma área; «Medição» com m³ é um volume
+          if (p.m2 >= .6) { MQT_NUMF.forEach(k => { if (k !== 'a') delete sc[k]; }); sc.a = Math.max(sc.a || 0, 5) + 3; }
+          else if (p.m3 >= .6) { MQT_NUMF.forEach(k => { if (k !== 'v') delete sc[k]; }); sc.v = Math.max(sc.v || 0, 5) + 3; }
+          else if (p.lin >= .6) { delete sc.n; delete sc.a; delete sc.v; }
+          // nome de medição mas sem números lá dentro (ex.: «Un.» com «m²» escrito): não é
+          MQT_NUMF.forEach(k => { if (sc[k] && p.num < .34) delete sc[k]; });
+          if (sc.n && p.int < .5 && p.num >= .5 && sc.n < 9) delete sc.n;
+          if (p.key >= .5 && p.num < .5) sc.k = (sc.k || 0) + 5 * p.key; else if (sc.k && sc.k < 9 && p.key < .3) delete sc.k;
+          if (p.lvl >= .6 && !has) sc.l = 4.5;
+        }
+        Object.entries(sc).forEach(([k, s]) => cand.push({ k, c, s }));
+      }
+      const cols = {}, used = new Set();
+      cand.sort((x, y) => y.s - x.s || x.c - y.c).forEach(({ k, c, s }) => { if (s < 4 || cols[k] != null || used.has(c)) return; cols[k] = c; used.add(c); });
+      return { cols, prof };
+    }
+    // separador: o que dá o mesmo número de colunas em mais linhas
+    function mqtSepOf(lines) {
+      const L = lines.filter(l => l.trim()).slice(0, 60); let best = [',', -1];
+      ['\t', ';', ','].forEach(s => { const cnt = {}; L.forEach(l => { const n = mqtSplitLine(l, s).length; if (n > 1) cnt[n] = (cnt[n] || 0) + 1; }); const top = Math.max(0, ...Object.values(cnt)), tot = Object.values(cnt).reduce((t, x) => t + x, 0), sc = top + tot * .5; if (sc > best[1] + .001) best = [s, sc]; });
+      return best[1] > 0 ? best[0] : ';';
+    }
+    // Linha com colunas a mais: um texto (ou um número com vírgula decimal) tinha o separador lá dentro, sem aspas.
+    // Junta as células de modo a que cada coluna fique com o tipo de valor que lhe compete.
+    function mqtRealign(row, nC, cols, prof, lib) {
+      const f = Array.from({ length: nC }, (_, c) => Object.keys(cols).find(k => cols[k] === c) || ''), M = row.length;
+      const join = (i, j) => { let s = row[i]; for (let x = i + 1; x < j; x++) s += (/\d$/.test(s) && /^\d+\s*(?:m|mm|cm|ml)?\s*[²³23]?$/i.test(row[x]) && /^-?\d+$/.test(s.trim()) ? ',' : ', ') + row[x]; return s; };
+      const val = (c, s) => {
+        const k = f[c], p = prof[c] || {}, numeric = MQT_NUMF.includes(k) || (!k && p.N && p.num >= .8);
+        if (!s) return -0.2;
+        if (!numeric && /, \d+$/.test(s)) return -4;   // a parte inteira de um número com vírgula não é texto
+        if (numeric) { const n = mqtNum(s, k || 'x'); if (n == null) return -6; const u = /m\s*[²2]\s*$/i.test(s) ? 'm2' : /m\s*[³3]\s*$/i.test(s) ? 'm3' : /(?:mm|cm|m|ml)\s*$/i.test(s) ? 'lin' : ''; if (k === 'n') return u || !/^\d+$/.test(s) ? -4 : 3; if (k === 'a' && u === 'm2') return 6; if (k === 'v' && u === 'm3') return 6; return u && p.N && p[u] >= .5 ? 5 : 2; }
+        if (k === 'k') { const q = mqtLeadKey(s, lib); return q ? 5 : -2; }
+        if (k === 'l') return p.set?.has(s) ? 7 : /^(?:edi\b|piso|n[ií]vel|level|cave|cobertura|r\/?c\b|r[ée]s)/i.test(s) ? 6 : mqtLvlRe.test(s) ? 3 : -1;
+        return p.set?.has(s) ? 3 : mqtNum(s, 'x') != null && p.N && p.num < .2 ? -1 : 0;
+      };
+      const B = Array.from({ length: nC + 1 }, () => new Array(M + 1).fill(null)); B[0][0] = { s: 0 };
+      for (let c = 0; c < nC; c++) for (let i = 0; i <= M; i++) { if (!B[c][i]) continue; for (let j = i + 1; j <= M - (nC - c - 1); j++) { const t = join(i, j), s = B[c][i].s + val(c, t) - (j - i - 1) * .3; if (!B[c + 1][j] || s > B[c + 1][j].s) B[c + 1][j] = { s, i, t }; } }
+      if (!B[nC][M]) return row;
+      const out = []; for (let c = nC, j = M; c > 0; c--) { out.unshift(B[c][j].t); j = B[c][j].i; }
+      return out;
     }
     // Lê uma tabela (.txt do Revit, .csv) → { rows, cols, warnings, title, cells, hi, needsMap }
     // map = { hi: linha dos cabeçalhos (-1 = sem cabeçalhos), cols: { k: índice, a: índice… } } — dito à mão no visualizador
     const MQT_MAP_FIELDS = [['k', 'Keynote / código'], ['a', 'Área'], ['n', 'Quantidade / contagem'], ['len', 'Comprimento'], ['v', 'Volume'], ['p', 'Perímetro'], ['w', 'Largura'], ['h', 'Altura'], ['dp', 'Profundidade'], ['e', 'Espessura'], ['t', 'Tipo'], ['tm', 'Marca de tipo'], ['c', 'Categoria'], ['l', 'Piso / nível'], ['b', 'Bloco']];
     const mqtSigOf = r => (r || []).map(mqtNormHead).join('|');
     function mqtParseSchedule(text, fileName = '', map = null) {
-      const lines = String(text).replace(/\r\n?/g, '\n').split('\n');
-      const sample = lines.slice(0, 12).join('\n');
-      const sep = (sample.match(/\t/g) || []).length ? '\t' : (sample.match(/;/g) || []).length >= (sample.match(/,/g) || []).length ? ';' : ',';
+      const lib = mqtLast?.lib || mqtLibCache || null;
+      const lines = String(text).replace(/^\ufeff/, '').replace(/\r\n?/g, '\n').split('\n').filter((l, i) => !(i === 0 && /^sep=.$/i.test(l.trim())));
+      const sep = mqtSepOf(lines);
       const cells = lines.map(l => mqtSplitLine(l, sep));
       while (cells.length && !cells[cells.length - 1].some(c => c)) cells.pop();
       const warnings = [];
-      let hi, cols = {};
+      const isData = r => (r || []).some(c => { const q = mqtLeadKey(c, lib); return q && (q.known !== false); }) || (r || []).some(c => /\d/.test(c || '') && mqtNum(c, 'x') != null);
+      let hi, cols = {}, fixed = 0;
       if (map) { hi = map.hi; cols = { ...map.cols }; }
       else {
-        hi = cells.findIndex(r => r.some(c => mqtHeadKey(c) === 'k'));
-        if (hi >= 0) cells[hi].forEach((h, i) => { const k = mqtHeadKey(h); if (k && cols[k] == null) cols[k] = i; });
+        // a linha dos cabeçalhos: a que tem mais nomes de coluna conhecidos (o título da tabela não conta)
+        let bs = 0; hi = -1;
+        cells.slice(0, 40).forEach((r, i) => {
+          if (r.filter(Boolean).length < 2 || isData(r)) return;
+          const keys = new Set(); let s = 0;
+          r.forEach(c => { const o = Object.entries(mqtHeadScores(c)).sort((x, y) => y[1] - x[1])[0]; if (o && !keys.has(o[0])) { keys.add(o[0]); s += o[1] >= 9 ? 1 : .7; } });
+          if (keys.has('k')) s += 1.5;
+          if (s > bs + .01) { bs = s; hi = i; }
+        });
+        if (hi < 0) hi = cells.findIndex(r => r.some(c => mqtHeadKey(c) === 'k'));
+        // nenhum nome conhecido: a linha de títulos logo acima da primeira linha com um keynote
+        if (hi < 0) { let d = cells.findIndex(r => r.some(c => { const q = mqtLeadKey(c, lib); return q && q.known !== false; })) - 1; while (d > 0 && !cells[d].some(c => c)) d--; if (d >= 0 && cells[d].filter(Boolean).length >= 2 && !isData(cells[d])) hi = d; }
       }
       // cabeçalho em duas linhas (ex.: «DIMENSÕES» por cima de «LARG.» e «ALT.»): a linha seguinte, sem números e com
       // cabeçalhos conhecidos, completa as colunas e os dados começam depois dela
       let start = hi + 1;
       const nx = hi >= 0 ? cells[hi + 1] : null;
-      if (!map && nx && nx.some(c => c) && !nx.some(c => /\d/.test(c)) && nx.some(c => mqtHeadKey(c))) {
-        nx.forEach((h, i) => { const k = mqtHeadKey(h); if (k && cols[k] == null) cols[k] = i; });
-        start = hi + 2;
+      if (!map && nx && nx.some(c => c) && !nx.some(c => /\d/.test(c)) && nx.some(c => mqtHeadKey(c))) start = hi + 2;
+      const lastOf = r => { let n = r.length; while (n && !r[n - 1]) n--; return n; };
+      const nC = hi >= 0 ? Math.max(...cells.slice(hi, start).map(lastOf)) : 0;
+      if (!map && hi >= 0) {
+        const heads = cells.slice(hi, start), data = cells.slice(start).filter(r => r.some(c => c));
+        const good = data.filter(r => lastOf(r) <= nC), g = mqtGuessCols(heads, good.length ? good : data, lib);
+        cols = g.cols;
+        // linhas partidas por vírgulas dentro do texto
+        if (nC > 1 && data.length > good.length) {
+          const prof = good.length ? g.prof : [];
+          for (let i = start; i < cells.length; i++) if (lastOf(cells[i]) > nC) { cells[i] = mqtRealign(cells[i].slice(0, lastOf(cells[i])), nC, cols, prof, lib); fixed++; }
+          // com as linhas já certas, volta a olhar para o conteúdo das colunas
+          cols = mqtGuessCols(heads, cells.slice(start).filter(r => r.some(c => c)), lib).cols;
+        }
       }
       const headUnit = {};
       if (hi >= 0) Object.entries(cols).forEach(([k, i]) => { const mu = String((start > hi + 1 && cells[hi + 1]?.[i]) || cells[hi]?.[i] || '').match(/\((mm|cm|m)[²³23]?\)/i); if (mu) headUnit[k] = mu[1]; });
       const title = cells.slice(0, Math.max(0, hi)).map(r => r.filter(Boolean).join(' ')).filter(Boolean)[0] || fileName.replace(/\.[^.]+$/, '');
-      const base = { cells, hi, sep, title };
+      const heads = {}; if (hi >= 0) Object.entries(cols).forEach(([k, c]) => { heads[k] = [...new Set(cells.slice(hi, start).map(r => r[c]).filter(Boolean))].join(' · '); });
+      const base = { cells, hi, sep, title, heads, fixed };
       if (cols.k == null) return { ...base, rows: [], cols, warnings: ['Não encontrei a coluna do keynote. Diz-me onde está cada coisa.'], needsMap: true };
-      const numF = ['a', 'v', 'len', 'n', 'p', 'w', 'h', 'dp', 'e'].filter(f => cols[f] != null);
-      const rows = [];
+      const numF = MQT_NUMF.filter(f => cols[f] != null), dec = {};
+      numF.forEach(f => { dec[f] = mqtDecOf(cells.slice(start).map(r => r[cols[f]])); });
+      const rows = [], noQ = [];
       for (let i = start; i < cells.length; i++) {
         const r = cells[i];
         if (!r.some(c => c)) continue;
@@ -32242,15 +32360,24 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
         if (/^(grand total|total geral|total|totais)\b/i.test(first) && (!r[cols.k] || r[cols.k] === first)) continue;
         const g = k => cols[k] == null ? '' : (r[cols[k]] || '');
         const o = { k: g('k'), t: g('t'), tm: g('tm'), c: g('c') || title, l: g('l'), b: g('b') };
-        numF.forEach(f => { const v = mqtNum(r[cols[f]], f, headUnit[f]); if (v != null) o[f] = Math.round(v * 10000) / 10000; });
+        numF.forEach(f => { const v = mqtNum(r[cols[f]], f, headUnit[f], dec[f]); if (v != null) o[f] = Math.round(v * 10000) / 10000; });
+        // subtotal de um grupo («PRD 10a: 3»): não conta outra vez
+        const st = o.k.match(/^(.*\S)\s*:\s*(\d+)$/);
+        if (st) { const kb = mqtLeadKey(st[1], lib)?.k || st[1]; if (rows.some(x => x.k === kb || x.k === st[1])) continue; o.k = st[1]; if (cols.n == null) o.n = Number(st[2]); }
+        // «PRD 10a, dupla placa standard, 48mm»: o keynote é o início; o resto fica como tipo
+        const lk = mqtLeadKey(o.k, lib); if (lk && lk.rest && (lk.known || lk.sep)) { o.k = lk.k; if (!o.t) o.t = lk.rest; }
         // subtotais (só números, sem keynote nem tipo) e cabeçalhos de grupo (só o keynote, sem números)
         if (!o.k && !o.t) continue;
-        if (numF.length && numF.every(f => o[f] == null)) continue;
-        if (cols.n == null) o.n = 1;
+        if (numF.length && numF.every(f => o[f] == null)) { if (o.k && r.filter(Boolean).length > 1) noQ.push(o.k); continue; }
+        if (cols.n == null && o.n == null) o.n = 1;
         rows.push(o);
       }
       const lenVals = rows.map(r => r.len).filter(v => v != null).sort((a, b) => a - b);
       if (lenVals.length && lenVals[Math.floor(lenVals.length / 2)] > 200) warnings.push('Os comprimentos parecem estar em mm sem unidade: ativa "Mostrar símbolo de unidade" no Revit.');
+      if (fixed) warnings.push(`${fixed} linha${fixed === 1 ? ' tinha' : 's tinham'} vírgulas dentro do texto: juntei-${fixed === 1 ? 'a' : 'as'} nas colunas certas.`);
+      const mf = ['a', 'v', 'len', 'p'].filter(f => cols[f] != null), semM = mf.length ? rows.filter(o => mf.every(f => o[f] == null)) : [];
+      const falta = [...noQ, ...semM.map(o => o.k)].filter(Boolean);
+      if (falta.length) warnings.push(`${falta.length} linha${falta.length === 1 ? '' : 's'} sem medição legível: ${[...new Set(falta)].slice(0, 8).join(', ')}${new Set(falta).size > 8 ? '…' : ''}.`);
       const needsMap = !numF.length || !rows.length;
       if (!numF.length) warnings.push('Não encontrei a coluna das quantidades (área, comprimento, contagem…).');
       else if (!rows.length) warnings.push('Não encontrei linhas com keynote e quantidade.');
@@ -34635,7 +34762,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
       const prevRows = prevRun ? await mqtRunRows(prevRun).catch(() => []) : [];
       const rowKey = r => r.s || (prevFiles.length === 1 ? tkey(prevFiles[0]) : (prevFiles.find(f => f.title && f.title === r.c) ? tkey(prevFiles.find(f => f.title === r.c)) : ''));
       let keepOthers = true;
-      const colsTxt = p => Object.keys(p.cols || {}).map(k => k === 'k' ? 'Keynote' : k === 't' ? 'Tipo' : k === 'tm' ? 'Marca de tipo' : k === 'l' ? 'Nível' : k === 'b' ? 'Bloco' : k === 'c' ? 'Categoria' : MQT_FIELD_LABEL[k] || k).join(', ') || '—';
+      const colsTxt = p => Object.keys(p.cols || {}).sort((x, y) => p.cols[x] - p.cols[y]).map(k => (n => { const hd = p.heads?.[k]; return hd && mqtNormHead(hd) !== mqtNormHead(n) ? `${n} (coluna «${hd}»)` : n; })(k === 'k' ? 'Keynote' : k === 't' ? 'Tipo' : k === 'tm' ? 'Marca de tipo' : k === 'l' ? 'Nível' : k === 'b' ? 'Bloco' : k === 'c' ? 'Categoria' : MQT_FIELD_LABEL[k] || k)).join(', ') || '—';
       const show = () => {
         const newKeys = new Set(parsed.filter(p => p.rows.length).map(tkey));
         const prevByKey = {}; prevRows.forEach(r => { const k = rowKey(r); (prevByKey[k] ||= 0); prevByKey[k]++; });
@@ -34648,7 +34775,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
         const keyed = rows.filter(r => mqtParseKey(r.k)).length;
         const mq = mqtCompute(lib, rows, {});
         openQuickModal(`Carregar tabelas · carregamento ${next}`, `
-          <div class="mqt-files">${parsed.map((p, i) => `<div class="mqt-file"><b>${escapeHtml(p.title || p.name)}</b>${fileState(p)}<small>${escapeHtml(p.name)} · ${p.rows.length} linhas · ${escapeHtml(colsTxt(p))}${p.mapped ? ' · colunas indicadas à mão' : ''}</small>${p.rows.length ? '' : p.warnings.map(w => `<small class="warn">${escapeHtml(w)}</small>`).join('')}${(p.cells || []).length ? `<button type="button" class="text-btn" data-cm-open="${i}">${p.rows.length ? 'Ver as colunas' : 'Dizer onde está cada coisa'}</button>` : ''}</div>`).join('')}</div>
+          <div class="mqt-files">${parsed.map((p, i) => `<div class="mqt-file"><b>${escapeHtml(p.title || p.name)}</b>${fileState(p)}<small>${escapeHtml(p.name)} · ${p.rows.length} linhas · ${escapeHtml(colsTxt(p))}${p.mapped ? ' · colunas indicadas à mão' : ''}</small>${(p.warnings || []).map(w => `<small class="warn">${escapeHtml(w)}</small>`).join('')}${(p.cells || []).length ? `<button type="button" class="text-btn" data-cm-open="${i}">${p.rows.length ? 'Ver as colunas' : 'Dizer onde está cada coisa'}</button>` : ''}</div>`).join('')}</div>
           ${prevFiles.filter(f => !newKeys.has(tkey(f))).length ? `<label class="mqt-chk mqt-imp-keep"><input type="checkbox" id="mqt-imp-keep"${keepOthers ? ' checked' : ''}> Manter as outras tabelas do carregamento ${prevRun.version} <span class="muted">(${prevFiles.filter(f => !newKeys.has(tkey(f))).map(f => escapeHtml(f.title || f.name)).join(', ')})</span></label>` : ''}
           <div class="mqt-imp-sum"><span><b>${rows.length}</b> elementos</span><span><b>${keyed}</b> com keynote</span><span><b>${Object.keys(mq.items).length}</b> artigos</span>${mq.blocks.length > 1 ? `<span><b>${mq.blocks.length}</b> blocos</span>` : ''}</div>
           <label class="field-label" for="mqt-run-label">Nota <span class="muted">(opcional)</span></label>
@@ -35958,7 +36085,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
           }
           const k = String(vals[cols.k] || '').trim();
           if (!k) return;
-          const num = x => { if (x == null || x === '') return null; if (typeof x === 'number') return x; return mqtNum(x, 'n'); };
+          const num = x => { if (x == null || x === '') return null; if (typeof x === 'number') return x; return mqtNum(String(x).replace(/€|eur(?:os?)?|\/\s*(?:m|un|vg|ml|kg)[²³23]?\s*$/gi, '').trim(), 'n'); };
           const q = num(vals[cols.q]), p = num(vals[cols.p]), t = num(vals[cols.t]);
           const pu = p != null && p > 0 ? p : (t && q ? t / q : null);
           if (pu == null) return;
