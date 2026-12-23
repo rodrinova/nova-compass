@@ -9,7 +9,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Compass">
 <!-- Versão da app = número do pull request que a publicou; aparece no aviso de atualização -->
-<meta name="app-version" content="321">
+<meta name="app-version" content="322">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <title>NOVA Compass</title>
 <!-- Ícone: o N ameixa com brilho no fundo preto (assets/brand/gerador/render-icons.js) -->
@@ -30953,6 +30953,10 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
     // (o que o Revit ainda trouxer com o código antigo segue para o novo); { …, stash } = o que havia no projeto do artigo da
     // biblioteca que foi substituído, para o repor. specs.__subs[C]: [{ l, …, was: 'a' }] = o mesmo, nos subartigos.
     const mqtIsOwnC = c => !!c && !!(c.own || c.name || c.text);
+    // quantidades à mão: a chave pode estar guardada como «ACS 01» ou «ACS01» — é a mesma
+    const mqtManKeys = (manual, full) => Object.keys(manual || {}).filter(k => mqtNorm(k) === mqtNorm(full));
+    const mqtManDel = (manual, full) => mqtManKeys(manual, full).forEach(k => delete manual[k]);
+    const mqtManGet = (manual, full) => { const o = {}; mqtManKeys(manual, full).forEach(k => Object.entries(manual[k] || {}).forEach(([b, q]) => { o[b] = (o[b] || 0) + (Number(q) || 0); })); return o; };
     const mqtSubRe = /^[^\s|@~"]{1,8}$/;
     const mqtNorm = c => String(c ?? '').replace(/\s+/g, '').toUpperCase();
     const MQT_DISP = new Map(), MQT_FREE = new Set();   // códigos livres do projeto: como se mostram, e quais não seguem as famílias com medidas
@@ -34882,7 +34886,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
     // Subartigo com letra de um artigo do projeto que não é subtipo (só a quantidade à mão, ou do Revit): quantidade e tirar
     function openMqtLooseSubModal(lib, cfg, mq, it) {
       const el = it.el, keys = [it.full, String(it.full).toUpperCase(), String(it.full).replace(/\s+/g, '').toUpperCase()];
-      const man = keys.map(k => cfg.manual?.[k]).find(Boolean) || {};
+      const man = mqtManGet(cfg.manual, it.full);
       openQuickModal(`Subartigo ${it.full}`, `
         <div class="field-hint" style="margin-top:0">Subartigo de ${escapeHtml(mqtKnName(el))}${it.source === 'model' ? ', com a medição do Revit' : ', com a quantidade escrita à mão'}. Para lhe dar designação e descritivo próprios, transforma-o num subtipo.</div>
         ${it.source === 'model' ? '' : mq.cols.map(b => `<div class="mqt-qrow"><span>${escapeHtml(mqtMulti(mq) ? mqtBlockLabel(b) : 'Quantidade')}</span><input type="text" inputmode="decimal" class="form-input ls-q" data-b="${escapeHtml(b)}" placeholder="—" value="${man[b] != null ? escapeHtml(String(man[b]).replace('.', ',')) : ''}"></div>`).join('')}
@@ -34896,7 +34900,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
         try { await mqtSaveCfg(mqtProjectId, { specs }); cfg.specs = specs; await renderMqt(); if (mqtLast?.lib.elByCode[C]) openMqtSubModal(mqtLast.lib, mqtLast.cfg, mqtLast.mq, C, L); } catch (e) { formError('ls-msg', e.message); }
       });
       document.getElementById('ls-save')?.addEventListener('click', async () => {
-        const manual = JSON.parse(JSON.stringify(cfg.manual || {})); keys.forEach(k => delete manual[k]);
+        const manual = JSON.parse(JSON.stringify(cfg.manual || {})); mqtManDel(manual, it.full);
         const q = {}; document.querySelectorAll('.ls-q').forEach(i => { const v = numOrNull(i.value.replace(/\s/g, '')); if (v) q[i.dataset.b] = v; });
         manual[it.full] = q;
         try { await mqtSaveCfg(mqtProjectId, { manual }); closeQuickModal(); showToast('Guardado'); renderMqt(); } catch (e) { formError('ls-msg', e.message); }
@@ -34919,7 +34923,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
       const sp = { ...(cfg.specs?.[code] || {}), ...(cfg.specs?.[it.full.toUpperCase()] || {}) };
       const vars = lib.varsOf[code] || [];
       const st = stats?.[it.full.toUpperCase()];
-      const man = it.source === 'manual' ? (cfg.manual?.[it.full] || cfg.manual?.[it.full.toUpperCase()] || {}) : null;
+      const man = it.source === 'manual' ? mqtManGet(cfg.manual, it.full) : null;
       const derived = it.source === 'derived';
       // o original deste artigo/subartigo na biblioteca: o elemento ou a variante (um tipo do Revit sem variante não tem)
       const libVar = isSub && it.variant && !it.variant._proj ? it.variant : null, libOk = !isSub || !!libVar;
@@ -34964,7 +34968,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
           if (man) {
             const manual = JSON.parse(JSON.stringify(cfg.manual || {}));
             const q = {}; document.querySelectorAll('.mqt-man-in').forEach(i => { const v2 = numOrNull(i.value.replace(/\s/g, '')); if (v2) q[i.dataset.b] = v2; });
-            delete manual[it.full.toUpperCase()]; delete manual[it.full];
+            mqtManDel(manual, it.full);
             manual[it.full] = q;   // vazio = a considerar
             patch.manual = manual;
           }
@@ -35014,7 +35018,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
     async function mqtRemove(cfg, its, label, removeKey) {
       const before = { manual: cfg.manual || {}, removed: cfg.removed || {}, arm_subs: cfg.arm_subs || {} };
       const manual = JSON.parse(JSON.stringify(before.manual)), removed = JSON.parse(JSON.stringify(before.removed)), arm_subs = JSON.parse(JSON.stringify(before.arm_subs));
-      its.forEach(it => { delete manual[it.full]; delete manual[it.full.toUpperCase()]; if (mqtIsDim(it.el.code)) delete arm_subs[it.el.code.toUpperCase()]; });
+      its.forEach(it => { mqtManDel(manual, it.full); if (mqtIsDim(it.el.code)) delete arm_subs[it.el.code.toUpperCase()]; });
       if (removeKey) removed[removeKey] = { at: dateKey(new Date()), label };
       await mqtSaveCfg(mqtProjectId, { manual, removed, arm_subs });
       showToast(`${label} tirado do MQT`, { undo: async () => { try { await mqtSaveCfg(mqtProjectId, before); renderMqt(); } catch (e) { showError('repor', e); } } });
