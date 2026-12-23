@@ -9,7 +9,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Compass">
 <!-- Versão da app = número do pull request que a publicou; aparece no aviso de atualização -->
-<meta name="app-version" content="319">
+<meta name="app-version" content="320">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <title>NOVA Compass</title>
 <!-- Ícone: o N ameixa com brilho no fundo preto (assets/brand/gerador/render-icons.js) -->
@@ -30977,7 +30977,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
     const mqtAskClash = (code, libName, libText, nm, tx, { recode = false, inUse = '' } = {}) => mqtAsk({
       title: `O ${code} já existe na biblioteca geral`,
       html: `<p>Qual é que vigora neste projeto?</p><div class="mqt-ask-2">${mqtAskSide('Na biblioteca geral', libName, libText)}${mqtAskSide('O teu, só neste projeto', nm || (tx ? '' : 'Ainda por descrever'), tx || (nm ? '' : 'Vais escrevê-lo a seguir.'))}</div>${inUse ? `<p class="mqt-ask-w">${escapeHtml(inUse)}</p>` : ''}<p class="muted">Se escolheres o teu, a biblioteca não muda e o artigo fica assinalado com um ícone. Podes repor o original quando quiseres.</p>`,
-      acts: [{ label: 'Escolher outro código', v: null }, ...(recode ? [] : [{ label: 'Usar o da biblioteca', v: 'lib' }]), { label: 'Usar o meu, só neste projeto', v: 'own', main: true }] });
+      acts: [{ label: 'Escolher outro código', v: null }, { label: 'Usar o meu, só neste projeto', v: 'own', main: recode }, ...(recode ? [] : [{ label: 'Usar o da biblioteca', v: 'lib', main: true }])] });
 
     // o código já tem medição do Revit neste MQT: passa a contar no artigo próprio (só se avisa, a escolha é de quem projeta)
     const mqtInUse = (C, L = null) => { const its = Object.values(mqtLast?.mq?.items || {}).filter(i => i.source === 'model' && i.qty > 0 && i.el.code.toUpperCase() === C && (L == null || i.letter === L)); if (!its.length) return '';
@@ -31025,6 +31025,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
       ['manual', 'texts', 'names', 'kn_texts', 'removed', 'specs'].forEach(c => { w[c] = obj(w[c] || {}); });
       const s = w.specs;
       ['__derived', '__hl'].forEach(k => { if (s[k]) s[k] = obj(s[k]); });
+      if (s.__hand) s.__hand = Object.fromEntries(Object.keys(s.__hand).map(k => [mqtNorm(key(k)), 1]));
       if (!sub) {
         const mv = o => { const k = mqtCustomKey(o, F); if (k && k !== T) { o[T] = o[k]; delete o[k]; } };
         mv(w.arm_subs); if (s.__subs) mv(s.__subs);
@@ -31456,7 +31457,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
         </div></div>
         <div id="nw-revit" class="field-hint"></div>
         <div id="nw-msg" class="form-msg"></div>
-        ${ex ? mqtHlHtml(code0) : ''}<div class="mqt-modal-acts">${ex ? '<button type="button" class="secondary-btn danger-text" id="nw-del">Apagar o artigo</button>' : ghostC ? '<button type="button" class="secondary-btn danger-text" id="nw-out">Tirar do MQT</button>' : ''}<button type="button" class="secondary-btn" id="nw-sub" title="Guarda o artigo e cria o subtipo seguinte (a, b, c…)">+ Subtipo</button><button type="button" class="primary-btn" id="nw-save">${ex ? 'Guardar' : 'Acrescentar'}</button></div>`);
+        ${ex ? mqtHlHtml(code0) : ''}<div class="mqt-modal-acts">${ex && lib.elByCode[code0.toUpperCase()]?._over ? '<button type="button" class="secondary-btn" id="nw-lib">Voltar ao da biblioteca</button>' : ''}${ex ? '<button type="button" class="secondary-btn danger-text" id="nw-del">Apagar o artigo</button>' : ghostC ? '<button type="button" class="secondary-btn danger-text" id="nw-out">Tirar do MQT</button>' : ''}<button type="button" class="secondary-btn" id="nw-sub" title="Guarda o artigo e cria o subtipo seguinte (a, b, c…)">+ Subtipo</button><button type="button" class="primary-btn" id="nw-save">${ex ? 'Guardar' : 'Acrescentar'}</button></div>`);
       mqtWireHl(cfg);
       let subAfter = false;
       document.getElementById('nw-sub').addEventListener('click', () => { subAfter = true; document.getElementById('nw-save').click(); subAfter = false; });
@@ -31519,7 +31520,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
         const le = lib.elByCode[C]; if (!le || le._custom || ownFor === C) return true;
         const v = await mqtAskClash(mqtCodeDisp(le.code), le.name, le.text, $('nw-name').value.trim(), $('nw-text').value.trim(), { inUse: mqtInUse(C) });
         if (v === 'own') { ownFor = C; $('nw-msg').textContent = ''; return true; }
-        if (v === 'lib') { const inMqt = Object.values(mq.items).some(it => it.el.code.toUpperCase() === C); closeQuickModal(); setTimeout(() => inMqt ? openMqtArtModal(lib, cfg, mq, C) : openMqtManualModal(lib, cfg, mq, le.code), 80); return false; }
+        if (v === 'lib') { const inMqt = Object.values(mq.items).some(it => it.el.code.toUpperCase() === C); const vs = (lib.varsOf[C] || []).length; closeQuickModal(); setTimeout(() => vs ? openMqtManualModal(lib, cfg, mq, null, mqtCodeDisp(le.code)) : inMqt ? openMqtArtModal(lib, cfg, mq, C) : openMqtManualModal(lib, cfg, mq, le.code), 80); return false; }
         const fr = mqtFreeCode(lib, custom, (C.match(/^[A-Z_]+/) || ['X'])[0]), m = $('nw-msg'); m.className = 'form-msg error';
         m.innerHTML = `${escapeHtml(`O ${mqtCodeDisp(le.code)} é da biblioteca. Escreve outro código.`)}<span class="nw-taken"><button type="button" class="text-btn">Usar o ${escapeHtml(mqtCodeDisp(fr))}</button></span>`;
         m.querySelector('button').addEventListener('click', () => { $('nw-code').value = mqtCodeDisp(fr); m.textContent = ''; paint(); });
@@ -31530,6 +31531,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
       $('nw-dimon').addEventListener('click', () => { if (mqtDimFamRaw(mqtNewCode($('nw-code').value)?.code || '')) dimOff = false; else genOn = true; paint(); st.focus(); });
       paint();
       setTimeout(() => $(code0 ? 'nw-text' : 'nw-code')?.focus(), 60);
+      $('nw-lib')?.addEventListener('click', () => openMqtDiffModal(lib, cfg, lib.elByCode[code0.toUpperCase()], null, () => openMqtNewArtModal(lib, cfg, mq, code0)));
       $('nw-out')?.addEventListener('click', () => mqtOutArts(lib, cfg, mq, [ghostC]));
       $('nw-del')?.addEventListener('click', async () => {
         if (!confirm(`Apagar o artigo ${mqtNoKn(code0) ? ex?.name || '' : mqtCodeDisp(code0)} deste MQT?`)) return;
@@ -32912,7 +32914,8 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
         // sem quantidade: fica no MQT "a considerar" (reserva o keynote) — mas só enquanto o modelo não o medir
         // (subtipo só do projeto: conta o que o modelo mede desse subtipo, não do código inteiro)
         const projSub = pk.letter && (lib.varsOf[el.code.toUpperCase()] || []).some(v => v._proj && String(v.letter).toUpperCase() === pk.letter);
-        const mQ = projSub ? modelQF[mqtFull(el.code, pk.letter).toUpperCase()] : modelQ[el.code.toUpperCase()];
+        const handOn = !!pk.letter && !!specs.__hand?.[mqtNorm(mqtFull(el.code, pk.letter))];
+        const mQ = projSub || handOn ? modelQF[mqtFull(el.code, pk.letter).toUpperCase()] : modelQ[el.code.toUpperCase()];
         if (mQ) { if (qs.length) overlap(projSub ? mqtFull(el.code, pk.letter) : el.code, qs.reduce((t, [, q]) => t + Number(q), 0)); return; }
         // com subtipos do projeto, o código sem letra é só o artigo: a reserva desaparece e a quantidade à mão fica em aviso
         const pv = lib.varsOf[el.code.toUpperCase()] || [];
@@ -35015,6 +35018,15 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
         const label = el.name + (v ? ' — ' + mqtVarLabel(v) : '');
         return { k, label, ch: g.ch, unit: el.unit, K: k.toUpperCase().replace(/\s+/g, ''), L: normTxt(label), s: normTxt([k, k.replace(/\s+/g, ''), el.name, v?.label, v?.text, el.text, g.ch.name].join(' ')) };
       }));
+      // artigo da biblioteca tapado por um próprio deste projeto: continua na lista, com os seus subartigos
+      lib.elements.filter(e => e._over).forEach(e => {
+        const le = e._over, C = le.code.toUpperCase(), ch = lib.chByCode[le.chapter_code] || lib.chapters[0], vs = lib._varsOrig?.[C] || [];
+        all.forEach(o => { if (mqtParseKey(o.k, lib)?.code === C) o.label += ' (o deste projeto)'; });
+        (vs.length ? vs : [null]).forEach(v => {
+          const k = v ? mqtFull(le.code, v.letter) : le.code, label = le.name + (v ? ' — ' + mqtVarLabel(v) : '');
+          all.unshift({ k, label, ch, unit: le.unit, over: e, K: mqtNorm(k), L: normTxt(label), s: normTxt([k, k.replace(/\s+/g, ''), le.name, v?.label, v?.text, le.text, ch.name].join(' ')) });
+        });
+      });
       let hits = [], idx = 0, chosen = null;
       const render = () => {
         list.innerHTML = hits.length ? hits.slice(0, 60).map((o, i) => `<button type="button" class="mqt-pick-opt${i === idx ? ' on' : ''}" data-i="${i}" role="option" aria-selected="${i === idx}"><b>${mqtNoKn(o.k) ? '' : escapeHtml(o.k)}</b><span>${escapeHtml(o.label)}</span><small>${escapeHtml(o.ch.name)} · ${escapeHtml(o.unit)}</small></button>`).join('') + (hits.length > 60 ? `<div class="mqt-pick-more">+ ${hits.length - 60} — escreve mais para afinar</div>` : '')
@@ -35043,9 +35055,10 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
       list.addEventListener('mousedown', e => { const b = e.target.closest('[data-i]'); if (b) { e.preventDefault(); pick(hits[+b.dataset.i]); } });
       q.addEventListener('blur', () => setTimeout(close, 150));
       if (preset) { const o = all.find(x => mqtMatch(preset, x.k)); if (o) pick(o); }
-      return { get: () => chosen, focus: () => q.focus() };
+      return { get: () => chosen, focus: () => q.focus(), find: t => { chosen = null; q.value = t; q.focus(); search(); } };
     }
-    function openMqtManualModal(lib, cfg, mq, presetCode) {
+    // find: abre já com a lista filtrada (ex.: os subartigos do REVi 03), para escolher
+    function openMqtManualModal(lib, cfg, mq, presetCode, find = null) {
       openQuickModal('Artigo da biblioteca', `
         <div class="field-hint" style="margin-top:0">Procura em toda a biblioteca. A quantidade é opcional: sem ela, o artigo fica no MQT <b>a considerar</b> — para veres que esse keynote já está ocupado.</div>
         <label class="field-label">Artigo</label>
@@ -35060,7 +35073,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
         document.getElementById('mqt-man-unit').textContent = `Unidade: ${o.unit}${o.unit === 'vg' ? ' (põe 1)' : ''}`;
         const first = document.querySelector('.mqt-man-in'); if (first) { if (o.unit === 'vg' && !first.value) first.value = '1'; first.focus(); first.select(); }
       } });
-      if (!presetCode) setTimeout(() => picker.focus(), 60);
+      if (!presetCode) setTimeout(() => find ? picker.find(find) : picker.focus(), 60);
       document.querySelectorAll('.mqt-man-in').forEach(i => i.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); document.getElementById('mqt-man-save').click(); } }));
       document.getElementById('mqt-man-save').addEventListener('click', async () => {
         const o = picker.get();
@@ -35068,12 +35081,30 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
         const q = {}; document.querySelectorAll('.mqt-man-in').forEach(i => { const v = numOrNull(i.value.replace(/\s/g, '')); if (v) q[i.dataset.b] = v; });
         // sem quantidade: fica "a considerar" (reserva o keynote)
         try {
-          const manual = JSON.parse(JSON.stringify(cfg.manual || {})); manual[o.k] = q; await mqtSaveCfg(mqtProjectId, { manual }); closeQuickModal(); showToast(Object.keys(q).length ? 'Artigo acrescentado' : 'Artigo acrescentado — a considerar, sem quantidade');
+          const w = mqtCfgClone(cfg);
+          // há um artigo próprio com este código: volta o da biblioteca (com confirmação)
+          if (o.over) {
+            const own = o.over;
+            if (!await mqtAsk({ title: `Usar o ${mqtCodeDisp(own._over.code)} da biblioteca?`, html: `<p>Neste projeto há um artigo próprio com este código. Ao usar o da biblioteca, o próprio sai deste MQT.</p><div class="mqt-ask-2">${mqtAskSide('Na biblioteca geral', own._over.name, own._over.text)}${mqtAskSide('O próprio deste projeto, que sai', own.name, own.text)}</div>`, acts: [{ label: 'Cancelar', v: null }, { label: 'Usar o da biblioteca', v: true, main: true }] })) return;
+            mqtResetAll(w, lib, own, null, []);
+            if (w.manual[own._over.code] && !Object.keys(w.manual[own._over.code]).length && own._over.code !== o.k) delete w.manual[own._over.code];
+          }
+          const pk0 = mqtParseKey(o.k, lib), C0 = o.over ? o.over._over.code.toUpperCase() : pk0.code, FU = o.k.toUpperCase();
+          // estava tirado deste MQT: ao acrescentá-lo, volta (com a medição do Revit, se a houver)
+          Object.keys(w.removed).forEach(k => { const b = k.split('|')[0]; if (mqtNorm(b) === mqtNorm(FU) || mqtNorm(b) === '@' + C0) delete w.removed[k]; });
+          Object.keys(w.manual).forEach(k => { if (mqtNorm(k) === mqtNorm(FU)) delete w.manual[k]; });
+          w.manual[o.k] = q;
+          // posto à mão de propósito: aparece mesmo que o Revit já meça outros subartigos do mesmo artigo
+          if (mqtNorm(FU) !== C0) (w.specs.__hand ||= {})[mqtNorm(FU)] = 1;
+          const manual = w.manual;
+          await mqtSaveCfg(mqtProjectId, w); closeQuickModal();
           await renderMqt();
+          const its = Object.values(mqtLast?.mq?.items || {}).filter(x => mqtNorm(x.full) === mqtNorm(FU)), rv = its.filter(x => x.source === 'model').reduce((t, x) => t + x.qty, 0), hq = Object.keys(q).length;
+          showToast(rv > 0 ? `${o.k} acrescentado com a medição do Revit: ${mqtQ(rv)} ${o.unit}${hq ? ' (vale a do Revit, não a escrita à mão)' : ''}` : !its.length ? `${o.k}: o Revit já mede este artigo por subartigos, por isso o artigo sozinho não aparece. Escolhe um subartigo.` : hq ? 'Artigo acrescentado' : 'Artigo acrescentado — a considerar, sem quantidade', { ms: 6000 });
           // o artigo tem campos variáveis (cor, marca…): pede-os logo
           const pk = mqtParseKey(o.k, lib), el = pk && lib.elByCode[pk.code];
-          if (el) {
-            const cfg2 = { ...cfg, manual };
+          if (el && !el._custom) {
+            const cfg2 = mqtLast?.cfg || { ...cfg, manual };
             const m = mqtArticleFields(lib, el, cfg2.specs || {}, pk.letter);
             if (m.length) openMqtFillFields(lib, cfg2, { issues: { missing: [{ key: el.code, fields: m }] } }, 'Este artigo tem campos para completar neste projeto.');
           }
