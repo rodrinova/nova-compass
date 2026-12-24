@@ -9,7 +9,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Compass">
 <!-- Versão da app = número do pull request que a publicou; aparece no aviso de atualização -->
-<meta name="app-version" content="327">
+<meta name="app-version" content="328">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <title>NOVA Compass</title>
 <!-- Ícone: o N ameixa com brilho no fundo preto (assets/brand/gerador/render-icons.js) -->
@@ -35843,14 +35843,26 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
       'A proposta deve ser acompanhada deste ficheiro preenchido. Em caso de divergência, prevalecem os preços unitários.',
     ];
     // O que cada linha exportada tem de dizer (Excel e PDF), como nos MQT da NOVA: «ARM 01 · 1100 × 2400 × 200 mm · Fração A».
-    // Regras: o keynote e as medidas aparecem UMA só vez. Artigo com subartigos: leva só a designação, os keynotes ficam nos
-    // subartigos. O que já está na cabeça sai do descritivo; a medida da designação que o descritivo já explica sai da cabeça.
+    // Regras: o keynote e as medidas aparecem UMA só vez, e o keynote só na linha que existe no Revit:
+    //   · subartigos com letra (ARM 01a, 01b): o keynote vai nos subartigos e o artigo leva só a designação;
+    //   · sem letra (ARM 07, GRN 02): o keynote vai no artigo e os subartigos levam só as medidas;
+    //   · fachadas: SFA 01 no artigo e PAN 01, que é outro keynote, nos subartigos.
+    // O que já está na cabeça sai do descritivo; a medida da designação que o descritivo já explica sai da cabeça.
     const MQT_EXP_MED = /(?:\b(?:com|c\/)\s+)?(?:\bprof\.?\s*)?\(?\d+(?:[.,]\d+)?(?:\s*[x×]\s*\d+(?:[.,]\d+)?)*\)?\s*mm\b/gi;
     const mqtExpNums = t => String(t || '').match(/\d+(?:[.,]\d+)?/g) || [];
-    function mqtExpLine(l) {
+    // artigos que levam eles próprios o keynote (nenhum subartigo tem um keynote com letra)
+    function mqtExpOwn(lines) {
+      const own = new Set(), nk = x => String(x || '').replace(/\s+/g, '').toUpperCase(); let g = [];
+      const close = () => { const it = g.filter(l => l.t === 'item'), live = it.filter(l => l.st !== 'del'); if ((live.length ? live : it).every(l => nk(l.full) === nk(l.code) || nk(l.full) === nk(mqtCodeDisp(l.code)))) g.forEach(l => own.add(l)); g = []; };
+      (lines || []).forEach(l => { if (l.t === 'ch' || l.t === 'art' || (l.t === 'item' && l.lvl === 1)) close(); if (l.t !== 'ch') g.push(l); }); close();
+      return own;
+    }
+    function mqtExpLine(l, own) {
       const nk = x => String(x || '').replace(/^\s*(?:com|c\/)\s+/i, '').replace(/[\s;.,]+$/, '').replace(/×/g, 'x').replace(/\s+/g, '').toLowerCase();
       const tk = String(l.typeKey || ''), item = l.t === 'item', parts = t => String(t || '').split(' · ');
-      const kns = !item || mqtNoKn(l.code) ? [] : [String(l.full || mqtCodeDisp(l.code)), ...(l.lvl === 3 && tk.includes(' · ') ? [parts(tk)[0]] : [])];
+      const base = mqtNoKn(l.code) || l.t === 'grp' ? '' : String(item && l.full || mqtCodeDisp(l.code)), pan = l.lvl === 3 && tk.includes(' · ') ? parts(tk)[0] : '';
+      const kns = [base, pan].filter(Boolean);   // os que a linha tem (para não os repetir no texto)
+      const mine = !item ? own.has(l) : l.lvl === 1 || !own.has(l) || nk(base) !== nk(mqtCodeDisp(l.code));
       const med = !item ? '' : l.lvl === 3 ? mqtSub3Head(tk) : l.dh || (tk && !tk.startsWith('~') ? mqtTypeDisp(tk) : '');
       let nm = String((l.t === 'grp' ? parts(l.text).slice(1).join(' · ') || l.text : l.nm) || '').trim();
       let body = String((l.t === 'grp' ? l.desc : l.text) || '').trim();
@@ -35860,24 +35872,24 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
         const have = mqtExpNums(med);
         body = body.replace(MQT_EXP_MED, x => mqtExpNums(x).every(n => have.includes(n)) ? '' : x).replace(/^[\s\-–·,;.]+|[\s\-–·,;]+$/g, '').replace(/\s{2,}/g, ' ');
       }
-      if ([nm, med, ...kns].some(x => x && nk(x) === nk(body))) body = '';
+      if (item && [nm, med, ...kns].some(x => x && nk(x) === nk(body))) body = '';
       // medida da designação já dita no descritivo («360 mm» + «c/ desenvolvimento de 360 mm»)
       if (item && l.lvl >= 2 && body && nm) {
         const has = n => new RegExp(`(?<!\\d)${n.replace(/[.,]/, '[.,]')}(?!\\d)`).test(body), low = body.toLowerCase();
         nm = nm.split(/\s+(?:·|—|-)\s+/).filter(sg => !(/\d\s*mm\b/i.test(sg) && mqtExpNums(sg).every(has) && (sg.match(/[a-zà-ú]{3,}/gi) || []).every(w => /^comp$|^alt$|^prof$|^larg$/i.test(w) || low.includes(w.toLowerCase())))).join(' · ');
       }
       if (nk(nm) === nk(med) || kns.some(k => nk(k) === nk(nm))) nm = '';
-      const kn = kns.join(' · '), head = [kn, med, nm].filter(Boolean).join(' · ');
+      const kn = pan || (mine || !(med || nm || body) ? base : ''), head = [kn, med, nm].filter(Boolean).join(' · ');
       if (l.area) body += `${body ? '\n' : ''}Área global: ${Number(l.area).toLocaleString('pt-PT', { maximumFractionDigits: 2 })} m².`;
       return { kn, med, nm, head, body, inline: l.lvl >= 2 && !!head && !!body && head.length + body.length < 78 && !body.includes('\n') };
     }
     // Linhas a que falta informação: nada sai para fora sem se saber
     function mqtExpMissing(ex) {
       const out = [], dnD = l => /^(?:ARM|MC)/i.test(l.code || '') ? Number((String(l.dh || '').match(/\d+/g) || [])[2] || 0) : 0;
-      Object.values(ex.src || {}).forEach(ls => (ls || []).forEach(l => {
+      Object.values(ex.src || {}).forEach(ls => { const own = mqtExpOwn(ls); (ls || []).forEach(l => {
         if (l.t !== 'item' || l.st === 'del') return;
-        const x = mqtExpLine(l), f = [];
-        if (!x.kn && !mqtNoKn(l.code)) f.push('sem keynote');
+        const x = mqtExpLine(l, own), f = [];
+        if (!l.full && !mqtNoKn(l.code)) f.push('sem keynote');
         if (!l.unit) f.push('sem unidade');
         if (!l.res && !(Number(l.q) > 0)) f.push('sem quantidade');
         if (String(l.typeKey || '').startsWith('~') && !x.med) f.push('sem medidas');
@@ -35887,8 +35899,8 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
         const tm = /mm$/.test(String(l.dh || '')) && String(l.text || '').match(/(\d+(?:\s*[x×]\s*\d+)+)\s*mm/i), dn = tm ? String(l.dh).match(/\d+/g) : null;
         if (tm && tm[1].match(/\d+/g).some(n => !dn.includes(n))) f.push(`o texto diz ${tm[0]} e os campos ${l.dh}`);
         if (dnD(l) > 1500) f.push(`profundidade de ${dnD(l)} mm`);
-        if (f.length) out.push({ num: l.num, name: x.kn || x.head || x.body.slice(0, 60), f });
-      }));
+        if (f.length) out.push({ num: l.num, name: x.kn || (mqtNoKn(l.code) ? '' : l.full) || x.head || x.body.slice(0, 60), f });
+      }); });
       return out;
     }
     async function mqtExpOk(ex) {
@@ -35944,7 +35956,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
         if (l.res) out.push({ text: '\nA considerar — sem medição', font: xlFont({ italic: true, size: 8.5, color: { argb: XL.mute } }) });
         return { richText: out };
       };
-      let r = HR + 1; const subCells = []; let first = r, curCh = null;
+      const own = mqtExpOwn(lines); let r = HR + 1; const subCells = []; let first = r, curCh = null;
       const closeCh = () => {
         if (!curCh) return;
         const sr = ws.getRow(r); sr.height = 20;
@@ -35965,7 +35977,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
         }
         const row = ws.getRow(r), main = l.t === 'art' || l.lvl === 1;
         const nc = row.getCell(1); nc.value = l.num; nc.font = font(l, main ? { bold: true } : { color: { argb: l.st ? COL[l.st] : XL.soft } }); nc.alignment = { vertical: 'top' };
-        const dc = row.getCell(2); const x = mqtExpLine(l); dc.value = desc(l, x); dc.alignment = { wrapText: true, vertical: 'top', indent: l.lvl >= 2 ? (l.lvl - 1) * 2 : 0 };
+        const dc = row.getCell(2); const x = mqtExpLine(l, own); dc.value = desc(l, x); dc.alignment = { wrapText: true, vertical: 'top', indent: l.lvl >= 2 ? (l.lvl - 1) * 2 : 0 };
         // altura pelo texto (o Excel não a acerta sozinho ao abrir): ~90 caracteres por linha nesta largura, com margem
         const cpl = l.lvl >= 2 ? 82 : 87, nLines = (x.inline ? [x.head + ' · ' + x.body] : [x.head, ...x.body.split('\n')].filter(Boolean)).reduce((t, p, i) => t + Math.max(1, Math.ceil(p.length * (i ? 1 : 1.08) / cpl)), 0) + (l.notes || []).length + (l.res ? 1 : 0);
         row.height = Math.max(18, nLines * 13.2 + 9);
@@ -36073,7 +36085,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
       const stColor = st => st ? C[st] : null;
       const content = [];
       keys.forEach((k, bi) => {
-        const lines = ex.src[k] || [], bl = multi ? mqtBlockLabel(k) : '';
+        const lines = ex.src[k] || [], own = mqtExpOwn(lines), bl = multi ? mqtBlockLabel(k) : '';
         const chs = [], groups = []; let cur = null, g = null;
         const newG = () => { g = { rows: [], ch: false }; groups.push(g); return g; };
         const closeCh = () => {
@@ -36093,7 +36105,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
           const main = l.t === 'art' || l.lvl === 1;
           if (main) { if (headPending) headPending = false; else newG(); } else if (!g) newG();
           const hl = MQT_HL[String(l.code || '').toUpperCase()] ? C.hl : undefined;
-          const x = mqtExpLine(l), desc = [];
+          const x = mqtExpLine(l, own), desc = [];
           if (x.head) desc.push({ text: x.head, bold: true, color: col || C.ink, decoration: deco });
           if (x.body) desc.push({ text: (x.head ? (x.inline ? ' · ' : '\n') : '') + x.body, color: col || C.ink, decoration: deco });
           (l.notes || []).forEach(n => desc.push({ text: '\n' + mqtNoteText(n), italics: true, fontSize: 7.5, color: n.rev === revN && l.st ? col : C.mute }));
