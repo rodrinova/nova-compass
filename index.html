@@ -9,7 +9,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Compass">
 <!-- Versão da app = número do pull request que a publicou; aparece no aviso de atualização -->
-<meta name="app-version" content="325">
+<meta name="app-version" content="326">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <title>NOVA Compass</title>
 <!-- Ícone: o N ameixa com brilho no fundo preto (assets/brand/gerador/render-icons.js) -->
@@ -35842,6 +35842,45 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
       'Todas as medidas devem ser verificadas em obra antes da execução. O assentamento segue a estereotomia definida no projeto.',
       'A proposta deve ser acompanhada deste ficheiro preenchido. Em caso de divergência, prevalecem os preços unitários.',
     ];
+    // O que cada linha exportada tem de dizer (Excel e PDF), como nos MQT da NOVA («ARM 01 · 1100 × 2400 × 200 mm · Fração A»):
+    // keynote, medidas e designação à cabeça, em cada artigo e em cada subartigo; o descritivo a seguir, sem repetir a cabeça.
+    function mqtExpLine(l) {
+      const nk = x => String(x || '').replace(/^\s*(?:com|c\/)\s+/i, '').replace(/[\s;.,]+$/, '').replace(/\s+/g, ' ').trim().toLowerCase();
+      const tk = String(l.typeKey || ''), item = l.t === 'item';
+      if (l.t === 'grp') return { kn: String(l.text || '').split(' · ')[0], med: '', head: String(l.text || ''), body: String(l.desc || '').trim(), inline: false };
+      const kn = l.t === 'ch' || mqtNoKn(l.code) ? '' : l.lvl === 3 && tk.includes(' · ') ? tk.split(' · ')[0] : item ? String(l.full || mqtCodeDisp(l.code)) : mqtCodeDisp(l.code);
+      const med = !item ? '' : l.lvl === 3 ? mqtSub3Head(tk) : l.dh || (tk && !tk.startsWith('~') ? mqtTypeDisp(tk) : '');
+      const nm = nk(l.nm) === nk(med) ? '' : String(l.nm || '').trim();
+      const head = [kn, med, nm].filter(Boolean).join(' · ');
+      let body = String(l.text || '').trim();
+      if (kn && l.lvl >= 2) { const m = body.match(/^([A-Za-z]+\s?\d+[a-z]?)\s+[-–·]\s+(?=\S)/); if (m && nk(m[1]).replace(/\s/g, '') === nk(kn).replace(/\s/g, '')) body = body.slice(m[0].length); }
+      if ([nm, med, kn].some(x => x && nk(x) === nk(body))) body = '';
+      if (l.area) body += `${body ? '\n' : ''}Área global: ${Number(l.area).toLocaleString('pt-PT', { maximumFractionDigits: 2 })} m².`;
+      return { kn, med, head, body, inline: l.lvl >= 2 && !!head && !!body && head.length + body.length < 78 && !body.includes('\n') };
+    }
+    // Linhas a que falta informação: nada sai para fora sem se saber
+    function mqtExpMissing(ex) {
+      const out = [];
+      Object.values(ex.src || {}).forEach(ls => (ls || []).forEach(l => {
+        if (l.t !== 'item' || l.st === 'del') return;
+        const x = mqtExpLine(l), f = [];
+        if (!x.kn && !mqtNoKn(l.code)) f.push('sem keynote');
+        if (!l.unit) f.push('sem unidade');
+        if (!l.res && !(Number(l.q) > 0)) f.push('sem quantidade');
+        if (String(l.typeKey || '').startsWith('~') && !x.med) f.push('sem medidas');
+        if (l.lvl >= 2 && !x.med && !x.body && !String(l.nm || '').trim()) f.push('sem medidas ou descritivo');
+        if (l.lvl === 1 && !x.body) f.push('sem descritivo');
+        // medidas do texto (em mm) diferentes das dos campos (escritas em cm): uma das duas está errada
+        const tm = /mm$/.test(String(l.dh || '')) && String(l.text || '').match(/(\d+(?:\s*[x×]\s*\d+)+)\s*mm/i), dn = tm ? String(l.dh).match(/\d+/g) : null;
+        if (tm && tm[1].match(/\d+/g).some(n => !dn.includes(n))) f.push(`o texto diz ${tm[0]} e os campos ${l.dh}`);
+        if (f.length) out.push({ num: l.num, name: x.kn || x.head || x.body.slice(0, 60), f });
+      }));
+      return out;
+    }
+    async function mqtExpOk(ex) {
+      const miss = mqtExpMissing(ex); if (!miss.length) return true;
+      return !!await mqtAsk({ title: `Rever ${miss.length} ${miss.length > 1 ? 'linhas' : 'linha'} antes de exportar`, html: `<p>Há dados em falta ou que não batem certo:</p><ul>${miss.slice(0, 20).map(x => `<li><b>${escapeHtml(x.num)}</b> ${escapeHtml(x.name)}: ${escapeHtml(x.f.join(', '))}</li>`).join('')}</ul>${miss.length > 20 ? `<p class="muted">… e mais ${miss.length - 20}.</p>` : ''}`, acts: [{ label: 'Voltar ao MQT', v: null }, { label: 'Exportar assim', v: true, main: true }] });
+    }
     // Excel a partir das linhas (MQT em curso ou revisão fechada): um ficheiro por bloco, cores e notas das revisões
     async function mqtExportExcel(project, lines, { stats, revN, draft, block }) {
       const ExcelJS = await loadExcelJs();
@@ -35883,8 +35922,10 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
       const font = (l, extra = {}) => xlFont({ ...(l.st ? { color: { argb: COL[l.st] } } : {}), ...(l.st === 'del' ? { strike: true } : {}), ...extra });
       const hair = { bottom: { style: 'thin', color: { argb: XL.hair } } };
       // descritivo + notas em itálico (a da revisão atual com a cor dela; as antigas a cinzento)
-      const desc = (l, bold) => {
-        const out = [{ text: String(l.text || ''), font: font(l, bold ? { bold: true } : {}) }];
+      const desc = (l, x) => {
+        const out = [];
+        if (x.head) out.push({ text: x.head, font: font(l, { bold: true }) });
+        if (x.body) out.push({ text: (x.head ? (x.inline ? ' · ' : '\n') : '') + x.body, font: font(l) });
         (l.notes || []).forEach(n => out.push({ text: '\n' + mqtNoteText(n), font: xlFont({ italic: true, size: 8.5, color: { argb: n.rev === revN && l.st ? COL[l.st] : XL.mute } }) }));
         if (l.res) out.push({ text: '\nA considerar — sem medição', font: xlFont({ italic: true, size: 8.5, color: { argb: XL.mute } }) });
         return { richText: out };
@@ -35910,9 +35951,9 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
         }
         const row = ws.getRow(r), main = l.t === 'art' || l.lvl === 1;
         const nc = row.getCell(1); nc.value = l.num; nc.font = font(l, main ? { bold: true } : { color: { argb: l.st ? COL[l.st] : XL.soft } }); nc.alignment = { vertical: 'top' };
-        const dc = row.getCell(2); dc.value = desc(l, false); dc.alignment = { wrapText: true, vertical: 'top', indent: l.lvl >= 2 ? (l.lvl - 1) * 2 : 0 };
+        const dc = row.getCell(2); const x = mqtExpLine(l); dc.value = desc(l, x); dc.alignment = { wrapText: true, vertical: 'top', indent: l.lvl >= 2 ? (l.lvl - 1) * 2 : 0 };
         // altura pelo texto (o Excel não a acerta sozinho ao abrir): ~90 caracteres por linha nesta largura, com margem
-        const cpl = l.lvl >= 2 ? 82 : 87, nLines = String(l.text || '').split('\n').reduce((t, p) => t + Math.max(1, Math.ceil(p.length / cpl)), 0) + (l.notes || []).length + (l.res ? 1 : 0);
+        const cpl = l.lvl >= 2 ? 82 : 87, nLines = (x.inline ? [x.head + ' · ' + x.body] : [x.head, ...x.body.split('\n')].filter(Boolean)).reduce((t, p, i) => t + Math.max(1, Math.ceil(p.length * (i ? 1 : 1.08) / cpl)), 0) + (l.notes || []).length + (l.res ? 1 : 0);
         row.height = Math.max(18, nLines * 13.2 + 9);
         if (l.t === 'item') {
           const uc = row.getCell(3); uc.value = l.unit; uc.font = font(l, { color: { argb: l.st ? COL[l.st] : XL.soft } }); uc.alignment = { vertical: 'top' };
@@ -36038,7 +36079,9 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
           const main = l.t === 'art' || l.lvl === 1;
           if (main) { if (headPending) headPending = false; else newG(); } else if (!g) newG();
           const hl = MQT_HL[String(l.code || '').toUpperCase()] ? C.hl : undefined;
-          const desc = [{ text: String(l.text || ''), color: col || C.ink, decoration: deco }];
+          const x = mqtExpLine(l), desc = [];
+          if (x.head) desc.push({ text: x.head, bold: true, color: col || C.ink, decoration: deco });
+          if (x.body) desc.push({ text: (x.head ? (x.inline ? ' · ' : '\n') : '') + x.body, color: col || C.ink, decoration: deco });
           (l.notes || []).forEach(n => desc.push({ text: '\n' + mqtNoteText(n), italics: true, fontSize: 7.5, color: n.rev === revN && l.st ? col : C.mute }));
           if (l.res) desc.push({ text: '\nA considerar — sem medição', italics: true, fontSize: 7.5, color: C.mute });
           const row = [{ text: String(l.num || ''), bold: main, color: col || (main ? C.ink : C.soft), decoration: deco, fillColor: hl }, { text: desc, margin: [l.lvl >= 2 ? (l.lvl - 1) * 10 : 0, 0, 0, 0], fillColor: hl }];
@@ -36093,6 +36136,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
     }
     async function mqtExportPdf(project, ex, stats) {
       try {
+        if (!await mqtExpOk(ex)) return;
         showToast('A preparar o PDF…', { ms: 2500 });
         const [pm, white, plum] = await Promise.all([loadPdfMake(), mqtImgData('assets/nova-logo-white-cropped.png').catch(() => null), mqtImgData('assets/nova-logo-plum-cropped.png').catch(() => null)]);
         const dd = mqtPdfDoc(project, ex, stats, { white, plum });
@@ -36111,6 +36155,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
     async function mqtExportFiles(project, ex, stats) {
       try {
         const keys = ex.keys.length ? ex.keys : ['*'];
+        if (!await mqtExpOk(ex)) return;
         showToast(keys.length > 1 ? `A preparar ${keys.length} ficheiros…` : 'A preparar o Excel…', { ms: 2000 });
         for (let i = 0; i < keys.length; i++) {
           const rv = mqtExportRev(ex); await mqtExportExcel(project, ex.src[keys[i]] || [], { stats, revN: rv.revN, draft: rv.draft, block: keys.length > 1 ? keys[i] : null });
