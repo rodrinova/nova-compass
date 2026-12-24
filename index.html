@@ -9,7 +9,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Compass">
 <!-- Versão da app = número do pull request que a publicou; aparece no aviso de atualização -->
-<meta name="app-version" content="330">
+<meta name="app-version" content="331">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <title>NOVA Compass</title>
 <!-- Ícone: o N ameixa com brilho no fundo preto (assets/brand/gerador/render-icons.js) -->
@@ -1850,6 +1850,9 @@
   .alerts-foot { display: flex; justify-content: space-between; align-items: center; gap: var(--sp-3); }
   .alerts-gone { color: var(--text-2); font-weight: var(--fw-medium); margin-top: var(--sp-2); }
   .alerts-old { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0 var(--sp-3); }
+  .xd-l { display: grid; gap: 8px; margin-top: var(--sp-3); } .xd-o { display: flex; align-items: flex-start; gap: 12px; margin: 0; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--r-md, 10px); cursor: pointer; }
+  .xd-o:has(input[type=radio]:checked) { border-color: var(--accent); background: var(--accent-soft); } .xd-o input[type=radio] { margin: 3px 0 0; flex: none; width: 18px; height: 18px; accent-color: var(--accent); }
+  .xd-o > span { flex: 1; min-width: 0; } .xd-o b { display: block; font-weight: 600; } .xd-o small { display: block; font-size: .85rem; color: var(--text-2); } .xd-o .form-input { margin: 8px 0 0; }
   /* Medidas a decidir: uma linha por subartigo, uma coluna por origem; no telemóvel cada linha empilha */
   .mm-t { margin-top: var(--sp-3); } .mm-r { display: grid; grid-template-columns: 1.2fr repeat(var(--mm), 1.15fr) 1.15fr; gap: 8px; align-items: center; padding: 8px 0; border-top: 1px solid var(--border); }
   .mm-h { border-top: 0; font-size: .8rem; font-weight: 600; color: var(--text-2); align-items: end; } .mm-h small, .mm-k small { display: block; font-weight: 400; font-size: .76rem; color: var(--text-2); }
@@ -33638,26 +33641,29 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
       out.sort((a, b) => a.kn.localeCompare(b.kn, 'pt', { numeric: true }));
       return { rows: out, notes };
     }
-    function openMqtMed(cfg, iss, who = '') {
+    // exp: aberta ao exportar. Devolve 'saved' (decidiu e grava), 'skip' (exportar sem decidir) ou null (fechou, não exporta)
+    function openMqtMed(cfg, iss, who = '', exp = false) {
+      let finish = () => {}; const result = new Promise(res => { finish = res; });
       const has = k => iss.rows.some(x => x[k]);
       const cols = [['F', 'Nos campos', 'à mão'], ['T', 'No texto', 'à mão'], ...(has('R') ? [['R', 'No Revit', 'no modelo']] : [])];
       openQuickModal('Medidas a decidir', `
-        <div class="field-hint" style="margin-top:0">${who ? `<b>Pedido de ${escapeHtml(who)}.</b> ` : ''}Toca na medida certa em cada linha, ou escreve outra. Em milímetros. As que deixares por escolher ficam como estão.</div>
+        <div class="field-hint" style="margin-top:0">${exp ? '<b>Antes de exportar:</b> estas medidas não batem certo ou faltam. ' : who ? `<b>Pedido de ${escapeHtml(who)}.</b> ` : ''}Toca na medida certa em cada linha, ou escreve outra. Em milímetros. As que deixares por escolher ficam como estão.</div>
         <div class="mm-t" style="--mm:${cols.length}"><div class="mm-r mm-h" aria-hidden="true"><span>Subartigo</span>${cols.map(c => `<span>${c[1]}<small>${c[2]}</small></span>`).join('')}<span>Outra</span></div>
         ${iss.rows.map((x, i) => `<div class="mm-r" role="group" aria-label="${escapeHtml(x.kn)}"><span class="mm-k"><b>${escapeHtml(x.kn)}</b>${x.name || x.hint ? `<small>${escapeHtml([x.name, x.hint].filter(Boolean).join(' · '))}</small>` : ''}</span>
           ${cols.map(([k, l]) => x[k]?.length ? `<label class="mm-o"><input type="radio" name="mm-${i}" value="${k}"><span><em>${l}</em>${escapeHtml(mqtMedTxt(x[k]))}</span></label>` : `<span class="mm-n">—</span>`).join('')}
           <input type="text" class="form-input mm-in" data-mm="${i}" placeholder="Outra" aria-label="Outra medida para ${escapeHtml(x.kn)}, em mm"></div>`).join('')}</div>
         ${iss.notes.length ? `<div class="mqt-banner warn mm-notes">${iss.notes.map(n => `<div>${n}</div>`).join('')}</div>` : ''}
         <div id="mm-msg" class="form-msg"></div>
-        <div class="mqt-modal-acts"><button type="button" class="secondary-btn" id="mm-later">Decidir depois</button><button type="button" class="primary-btn" id="mm-ok" disabled>Guardar</button></div>`);
+        <div class="mqt-modal-acts"><button type="button" class="secondary-btn" id="mm-later">${exp ? 'Exportar sem decidir' : 'Decidir depois'}</button><button type="button" class="primary-btn" id="mm-ok" disabled>${exp ? 'Guardar e exportar' : 'Guardar'}</button></div>`);
+      quickModalCloseHook = () => finish(null);
       document.getElementById('quick-modal').classList.add('qm-wide');
       const root = document.getElementById('quick-modal-body'), ok = document.getElementById('mm-ok');
       const parse = v => { const n = (String(v).replace(/mm/gi, '').match(/\d+(?:[.,]\d+)?/g) || []).map(t => Number(t.replace(',', '.'))); return n.length >= 2 && n.length <= 3 && n.every(k => k > 0) ? n : null; };
       const picks = () => iss.rows.map((x, i) => { const t = root.querySelector(`[data-mm="${i}"]`).value.trim(); if (t) return { x, how: 'O', d: parse(t) }; const r = root.querySelector(`[name="mm-${i}"]:checked`); return r ? { x, how: r.value, d: x[r.value] } : null; }).filter(Boolean);
-      const sync = () => { const n = picks().length; ok.disabled = !n; ok.textContent = n ? `Guardar ${n} ${n === 1 ? 'medida' : 'medidas'}` : 'Guardar'; };
+      const sync = () => { const n = picks().length; ok.disabled = !n; ok.textContent = (n ? `Guardar ${n} ${n === 1 ? 'medida' : 'medidas'}` : 'Guardar') + (exp ? ' e exportar' : ''); };
       root.querySelectorAll('.mm-t input[type=radio]').forEach(r => r.addEventListener('change', () => { r.closest('.mm-r').querySelector('.mm-in').value = ''; sync(); }));
       root.querySelectorAll('.mm-in').forEach(t => t.addEventListener('input', () => { if (t.value.trim()) t.closest('.mm-r').querySelectorAll('input[type=radio]').forEach(r => { r.checked = false; }); sync(); }));
-      document.getElementById('mm-later').addEventListener('click', () => requestCloseQuickModal());
+      document.getElementById('mm-later').addEventListener('click', () => { if (!exp) { requestCloseQuickModal(); return; } quickModalCloseHook = null; closeQuickModal(); finish('skip'); });
       ok.addEventListener('click', async () => {
         const ps = picks(), bad = ps.find(p => !p.d); if (bad) { formError('mm-msg', `${bad.x.kn}: escreve as medidas em mm, por exemplo 2430 x 600 x 50.`); return; }
         ok.disabled = true;
@@ -33670,9 +33676,11 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
             if (how !== 'F') { const cm = v => String(Math.round(v * 100) / 1000).replace('.', ','); sb.l = cm(d[0]); sb.a = cm(d[1]); if (d[2]) sb.p = cm(d[2]); else if (how === 'O') sb.p = ''; }
             sb.label = String(sb.label || '').replace(MQT_EXP_MED, '').replace(/^[\s\-–·,;]+|[\s\-–·,;]+$/g, '').replace(/\s{2,}/g, ' '); sb.ok = mqtArmSubDims(sb); n++;
           });
-          await mqtSaveW({ arm_subs }, before, `${n} ${n === 1 ? 'medida decidida' : 'medidas decididas'}`, 8000); haptic();
-        } catch (e) { ok.disabled = false; formError('mm-msg', 'Não foi possível guardar: ' + e.message); }
+          quickModalCloseHook = null;
+          await mqtSaveW({ arm_subs }, before, `${n} ${n === 1 ? 'medida decidida' : 'medidas decididas'}`, 8000); haptic(); finish('saved');
+        } catch (e) { quickModalCloseHook = () => finish(null); ok.disabled = false; formError('mm-msg', 'Não foi possível guardar: ' + e.message); }
       });
+      return result;
     }
     // Pedido deixado a alguém para decidir as medidas: abre uma vez, ao entrar no MQT do projeto (depois fica o botão «Decidir»)
     async function mqtMedAsk(cfg, iss) {
@@ -33778,10 +33786,10 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
       const ex = box.__mqtExport;
       document.getElementById('mqt-ai')?.addEventListener('click', () => openMqtAiReview(project, lib));
       document.getElementById('mqt-xls')?.addEventListener('click', e => popMenu(e.currentTarget, [
-        { label: 'Excel para concurso', sub: `Sem preços, para enviar aos empreiteiros${ex.keys.length > 1 ? ` · ${ex.keys.length} ficheiros` : ''}`, run: () => mqtExportFiles(project, ex, null) },
-        { label: 'Excel com estimativa', sub: 'Com os preços de referência, só para a NOVA', run: () => mqtExportFiles(project, ex, stats) },
-        { label: 'PDF para concurso', sub: 'Descarrega logo, com as colunas de preço em branco', run: () => mqtExportPdf(project, ex, null) },
-        { label: 'PDF com estimativa', sub: 'Com os preços de referência, só para a NOVA', run: () => mqtExportPdf(project, ex, stats) },
+        { label: 'Excel para concurso', sub: `Sem preços, para enviar aos empreiteiros${ex.keys.length > 1 ? ` · ${ex.keys.length} ficheiros` : ''}`, run: () => mqtExportStart(project, ex, null, 'xlsx', box) },
+        { label: 'Excel com estimativa', sub: 'Com os preços de referência, só para a NOVA', run: () => mqtExportStart(project, ex, stats, 'xlsx', box) },
+        { label: 'PDF para concurso', sub: 'Descarrega logo, com as colunas de preço em branco', run: () => mqtExportStart(project, ex, null, 'pdf', box) },
+        { label: 'PDF com estimativa', sub: 'Com os preços de referência, só para a NOVA', run: () => mqtExportStart(project, ex, stats, 'pdf', box) },
         { label: 'Ficheiro de keynotes (Revit)', sub: 'O .txt pronto a carregar no Revit, com os descritivos deste projeto', run: () => mqtExportKeynotes(lib, cfg, project, mqtKnOnly(mq)) }
       ]));
       box.querySelectorAll('[data-mblock]').forEach(b => b.addEventListener('click', () => { mqtBlock = b.dataset.mblock; renderMqt(); }));
@@ -33890,7 +33898,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
       box.querySelectorAll('[data-mqt-run-cmp]').forEach(b => b.addEventListener('click', () => openMqtCompare(lib, cfg, runs, b.dataset.mqtRunCmp)));
       box.querySelectorAll('[data-mqt-rev-view]').forEach(b => b.addEventListener('click', () => { mqtViewRev = b.dataset.mqtRevView; mqtTab = 'mqt'; mqtBlock = null; renderMqt(); window.scrollTo(0, 0); }));
       box.querySelectorAll('[data-mqt-rev-xls]').forEach(b => b.addEventListener('click', ev => { const r = revs.find(x => x.id === b.dataset.mqtRevXls); const keys = Object.keys(r.blocks || {}).sort(); const ex = { src: r.blocks || {}, keys, revN: r.rev, draft: false };
-        popMenu(ev.currentTarget, [{ label: 'Excel para concurso', run: () => mqtExportFiles(project, ex, null) }, { label: 'Excel com estimativa', run: () => mqtExportFiles(project, ex, stats) }, { label: 'PDF para concurso', run: () => mqtExportPdf(project, ex, null) }, { label: 'PDF com estimativa', run: () => mqtExportPdf(project, ex, stats) }]); }));
+        popMenu(ev.currentTarget, [{ label: 'Excel para concurso', run: () => mqtExportStart(project, ex, null, 'xlsx') }, { label: 'Excel com estimativa', run: () => mqtExportStart(project, ex, stats, 'xlsx') }, { label: 'PDF para concurso', run: () => mqtExportStart(project, ex, null, 'pdf') }, { label: 'PDF com estimativa', run: () => mqtExportStart(project, ex, stats, 'pdf') }]); }));
       document.getElementById('mqt-close-rev2')?.addEventListener('click', closeRev);
     }
     // ---------- Keynotes: renumerar ao mudar de sítio e propagar a mudança ----------
@@ -36007,16 +36015,16 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
         const tm = /mm$/.test(String(l.dh || '')) && String(l.text || '').match(/(\d+(?:\s*[x×]\s*\d+)+)\s*mm/i), dn = tm ? String(l.dh).match(/\d+/g) : null;
         if (tm && tm[1].match(/\d+/g).some(n => !dn.includes(n))) f.push(`o texto diz ${tm[0]} e os campos ${l.dh}`);
         if (dnD(l) > 1500) f.push(`profundidade de ${dnD(l)} mm`);
-        if (f.length) out.push({ num: l.num, name: x.kn || (mqtNoKn(l.code) ? '' : l.full) || x.head || x.body.slice(0, 60), f });
+        if (f.length) out.push({ num: l.num, name: x.kn || (mqtNoKn(l.code) ? '' : l.full) || x.head || x.body.slice(0, 60), f, full: String(l.full || '').replace(/\s+/g, '').toUpperCase() });
       }); });
       return out;
     }
-    async function mqtExpOk(ex) {
-      const miss = mqtExpMissing(ex); if (!miss.length) return true;
+    async function mqtExpOk(ex, seen = new Set()) {
+      const miss = mqtExpMissing(ex).filter(x => !seen.has(x.full)); if (!miss.length) return true;
       return !!await mqtAsk({ title: `Rever ${miss.length} ${miss.length > 1 ? 'linhas' : 'linha'} antes de exportar`, html: `<p>Há dados em falta ou que não batem certo:</p><ul>${miss.slice(0, 20).map(x => `<li><b>${escapeHtml(x.num)}</b> ${escapeHtml(x.name)}: ${escapeHtml(x.f.join(', '))}</li>`).join('')}</ul>${miss.length > 20 ? `<p class="muted">… e mais ${miss.length - 20}.</p>` : ''}`, acts: [{ label: 'Exportar assim', v: true }, { label: 'Voltar ao MQT', v: null, main: true }] });
     }
     // Excel a partir das linhas (MQT em curso ou revisão fechada): um ficheiro por bloco, cores e notas das revisões
-    async function mqtExportExcel(project, lines, { stats, revN, draft, block }) {
+    async function mqtExportExcel(project, lines, { stats, revN, draft, block, date }) {
       const ExcelJS = await loadExcelJs();
       const wb = new ExcelJS.Workbook(); wb.creator = 'NOVA Associates'; wb.company = 'NOVA Associates';
       const cQ = 4, cP = 5, cT = 6, cK = 7, NC = 6;
@@ -36032,12 +36040,14 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
         eyebrow: stats ? 'Estimativa orçamental · Resumo' : 'Mapa de Quantidades e Trabalhos · Resumo',
         title: [project?.code, pname].filter(Boolean).join(' · '),
         meta: [bl, R].filter(Boolean).join('   ·   '),
+        date,
       });
       const ws = await xlSheet(wb, SN, {
         cols: [{ width: 8.5 }, { width: 70 }, { width: 6.5 }, { width: 12 }, { width: 14 }, { width: 15.5 }, { width: 14, hidden: true }],
         eyebrow: stats ? 'Estimativa orçamental · Mapa de Quantidades e Trabalhos' : 'Mapa de Quantidades e Trabalhos',
         title: [project?.code, pname].filter(Boolean).join(' · '),
         meta: [bl, R].filter(Boolean).join('   ·   '),
+        date,
       });
       // indicações (e a legenda das cores das revisões)
       const ind = ws.getCell(9, 1);
@@ -36171,7 +36181,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
     function mqtPdfDoc(project, ex, stats, imgs = {}) {
       const pname = String(project?.name || '').replace(/<[^>]*>/g, '');
       const keys = ex.keys.length ? ex.keys : ['*'], multi = keys.length > 1, revN = mqtExportRev(ex).revN, R = mqtRevLabel(revN);
-      const date = new Date().toLocaleDateString('pt-PT', { day: 'numeric', month: 'long', year: 'numeric' });
+      const date = ex.date || new Date().toLocaleDateString('pt-PT', { day: 'numeric', month: 'long', year: 'numeric' });
       const num = (v, d = 2) => Number(v).toLocaleString('pt-PT', { minimumFractionDigits: d, maximumFractionDigits: d, useGrouping: 'always' });
       const eur = v => v == null || v === '' || !isFinite(v) ? '' : num(v) + ' €';
       const qty = v => v == null || v === '' ? '' : num(v);
@@ -36270,14 +36280,13 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
     }
     async function mqtExportPdf(project, ex, stats) {
       try {
-        if (!await mqtExpOk(ex)) return;
         showToast('A preparar o PDF…', { ms: 2500 });
         const [pm, white, plum] = await Promise.all([loadPdfMake(), mqtImgData('assets/nova-logo-white-cropped.png').catch(() => null), mqtImgData('assets/nova-logo-plum-cropped.png').catch(() => null)]);
         const dd = mqtPdfDoc(project, ex, stats, { white, plum });
         const pname = String(project?.name || '').replace(/<[^>]*>/g, '');
         const name = `MQT_${mqtSafeName(project?.code || pname)}_${mqtRevLabel(ex.revN)}${ex.draft ? '_preparacao' : ''}${stats ? '_estimativa' : ''}.pdf`;
         const blob = await new Promise((res, rej) => { try { pm.createPdf(dd).getBlob(res); } catch (e) { rej(e); } });
-        mqtDownload(blob, name); haptic();
+        mqtDownload(blob, name); haptic(); return true;
       } catch (e) { showError('gerar o PDF', e); }
     }
     // A revisão que o ficheiro leva: sem alterações desde a última revisão fechada, é essa (ex.: R00); com alterações, a seguinte
@@ -36285,17 +36294,63 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
       const changed = Object.values(ex.src || {}).some(ls => (ls || []).some(l => l.st || (l.notes || []).some(n => n.rev === ex.revN)));
       return ex.draft && ex.revN > 0 && !changed ? { revN: ex.revN - 1, draft: false } : { revN: ex.revN, draft: false };
     }
+    // Exportar, passo a passo: medidas por decidir → outros dados em falta → data do documento → ficheiro
+    async function mqtExportStart(project, ex, stats, kind, box = null) {
+      try {
+        const seen = new Set();
+        if (box && ex.draft && box.__mqtMed?.rows.length) {
+          const med = box.__mqtMed, how = await openMqtMed(mqtLast.cfg, med, '', true); if (!how) return;
+          med.rows.forEach(x => seen.add(x.kn.replace(/\s+/g, '').toUpperCase()));
+          if (how === 'saved') ex = box.__mqtExport;   // já com as medidas decididas
+        }
+        if (!await mqtExpOk(ex, seen)) return;
+        const pid = project?.id, rev = mqtExportRev(ex).revN;
+        const read = async () => devMode ? MOCK_MQT.project.find(p => p.project_id === pid)?.exports || [] : ((await supabase.from('mqt_project').select('exports').eq('project_id', pid).maybeSingle()).data?.exports || []);
+        const key = await mqtAskDate((await read().catch(() => [])).at(-1)); if (!key) return;
+        const doc = { ...ex, date: parseDateKey(key).toLocaleDateString('pt-PT', { day: 'numeric', month: 'long', year: 'numeric' }) };
+        if (!await (kind === 'pdf' ? mqtExportPdf : mqtExportFiles)(project, doc, stats)) return;
+        // fica registada, para a próxima exportação propor a mesma data
+        const me = await getCurrentMember().catch(() => null), exports = [...await read().catch(() => []), { date: key, at: new Date().toISOString(), rev, kind, est: !!stats, by: me?.id || null }].slice(-40);
+        if (devMode) { const o = MOCK_MQT.project.find(p => p.project_id === pid); if (o) o.exports = exports; }
+        else { const r = await supabase.from('mqt_project').update({ exports }).eq('project_id', pid); if (r.error) throw r.error; }
+      } catch (e) { showError('exportar o MQT', e); }
+    }
+    // Que data vai na capa: a de hoje, a da exportação anterior ou outra
+    function mqtAskDate(last) {
+      return new Promise(res => {
+        const long = k => parseDateKey(k).toLocaleDateString('pt-PT', { day: 'numeric', month: 'long', year: 'numeric' }), today = dateKey(new Date()), prev = last?.date && last.date !== today ? last : null;
+        const opt = (v, t, sub, extra = '') => `<label class="xd-o"><input type="radio" name="xd" value="${v}"${v === 'today' ? ' checked' : ''}><span><b>${t}</b>${sub ? `<small>${sub}</small>` : ''}${extra}</span></label>`;
+        openQuickModal('Data do documento', `
+          <div class="field-hint" style="margin-top:0">É a data que aparece no topo do documento.</div>
+          <div class="xd-l" role="radiogroup" aria-label="Data do documento">
+            ${opt('today', 'Hoje', escapeHtml(long(today)) + (last?.date === today ? ', a mesma da exportação anterior' : ''))}
+            ${prev ? opt('prev', 'A da exportação anterior', `${escapeHtml(long(prev.date))} · ${escapeHtml(mqtRevLabel(prev.rev || 0))} em ${prev.kind === 'pdf' ? 'PDF' : 'Excel'}${prev.est ? ', com estimativa' : ''}`) : ''}
+            ${opt('other', 'Outra data', '', `<input type="date" class="form-input" id="xd-date" value="${today}" aria-label="Outra data">`)}
+          </div>
+          <div id="xd-msg" class="form-msg"></div>
+          <div class="mqt-modal-acts"><button type="button" class="secondary-btn" id="xd-no">Cancelar</button><button type="button" class="primary-btn" id="xd-ok">Exportar</button></div>`);
+        let out = null; quickModalCloseHook = () => res(out);
+        const root = document.getElementById('quick-modal-body'), inp = document.getElementById('xd-date');
+        const pick = () => { root.querySelector('[name=xd][value=other]').checked = true; };
+        inp.addEventListener('focus', pick); inp.addEventListener('input', pick);
+        document.getElementById('xd-no').addEventListener('click', () => closeQuickModal());
+        document.getElementById('xd-ok').addEventListener('click', () => {
+          const v = root.querySelector('[name=xd]:checked').value, k = v === 'today' ? today : v === 'prev' ? prev.date : inp.value;
+          if (!/^20\d\d-\d\d-\d\d$/.test(k)) { formError('xd-msg', 'Escolhe uma data.'); return; }
+          out = k; closeQuickModal();
+        });
+      });
+    }
     // Um ficheiro por bloco
     async function mqtExportFiles(project, ex, stats) {
       try {
         const keys = ex.keys.length ? ex.keys : ['*'];
-        if (!await mqtExpOk(ex)) return;
         showToast(keys.length > 1 ? `A preparar ${keys.length} ficheiros…` : 'A preparar o Excel…', { ms: 2000 });
         for (let i = 0; i < keys.length; i++) {
-          const rv = mqtExportRev(ex); await mqtExportExcel(project, ex.src[keys[i]] || [], { stats, revN: rv.revN, draft: rv.draft, block: keys.length > 1 ? keys[i] : null });
+          const rv = mqtExportRev(ex); await mqtExportExcel(project, ex.src[keys[i]] || [], { stats, revN: rv.revN, draft: rv.draft, date: ex.date, block: keys.length > 1 ? keys[i] : null });
           if (i < keys.length - 1) await new Promise(res => setTimeout(res, 700));
         }
-        haptic();
+        haptic(); return true;
       } catch (e) { showError('gerar o Excel', e); }
     }
     // ---------- Propostas dos empreiteiros ----------
