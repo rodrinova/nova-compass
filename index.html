@@ -9,7 +9,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Compass">
 <!-- Versão da app = número do pull request que a publicou; aparece no aviso de atualização -->
-<meta name="app-version" content="329">
+<meta name="app-version" content="330">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <title>NOVA Compass</title>
 <!-- Ícone: o N ameixa com brilho no fundo preto (assets/brand/gerador/render-icons.js) -->
@@ -1850,6 +1850,15 @@
   .alerts-foot { display: flex; justify-content: space-between; align-items: center; gap: var(--sp-3); }
   .alerts-gone { color: var(--text-2); font-weight: var(--fw-medium); margin-top: var(--sp-2); }
   .alerts-old { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0 var(--sp-3); }
+  /* Medidas a decidir: uma linha por subartigo, uma coluna por origem; no telemóvel cada linha empilha */
+  .mm-t { margin-top: var(--sp-3); } .mm-r { display: grid; grid-template-columns: 1.2fr repeat(var(--mm), 1.15fr) 1.15fr; gap: 8px; align-items: center; padding: 8px 0; border-top: 1px solid var(--border); }
+  .mm-h { border-top: 0; font-size: .8rem; font-weight: 600; color: var(--text-2); align-items: end; } .mm-h small, .mm-k small { display: block; font-weight: 400; font-size: .76rem; color: var(--text-2); }
+  .mm-o { position: relative; cursor: pointer; margin: 0; } .mm-o input { position: absolute; opacity: 0; inset: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
+  .mm-o span { display: flex; flex-direction: column; justify-content: center; min-height: 44px; padding: 4px 10px; border: 1px solid var(--border); border-radius: var(--r-md, 10px); font-size: .88rem; font-variant-numeric: tabular-nums; }
+  .mm-o em { display: none; font-style: normal; font-size: .72rem; color: var(--text-2); }
+  .mm-o input:checked + span { border-color: var(--accent); background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); font-weight: 600; } .mm-o input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .mm-n { color: var(--text-2); padding-left: 10px; } .mm-r .mm-in { margin: 0; min-height: 44px; width: 100%; min-width: 0; } .mm-notes { display: block !important; margin-top: var(--sp-3); }
+  @media (max-width: 640px) { .mm-h, .mm-n { display: none; } .mm-r { grid-template-columns: 1fr 1fr; padding: 12px 0; } .mm-k { grid-column: 1 / -1; } .mm-o em { display: block; } }
   .mr-item { border-top: 1px solid var(--border); } .mr-item:first-child { border-top: 0; }
   .mr-item summary { padding: var(--sp-3) 0; cursor: pointer; min-height: 44px; } .mr-item summary span { display: block; font-size: .82rem; color: var(--text-2); }
   .mr-item p { margin: 0 0 var(--sp-3); line-height: 1.5; color: var(--text-2); }
@@ -29957,8 +29966,8 @@ Grant-CsApplicationAccessPolicy -PolicyName "NOVA-Compass" -Global</pre>
       memberRemindersCheck.at = now; memberRemindersCheck.busy = true;
       try {
         const me = await getCurrentMember(); if (!me?.id) return;
-        const r = await supabase.from('member_reminders').select('id, title, body, created_by, created_at').eq('member_id', me.id).is('seen_at', null).order('created_at');
-        const list = (r.data || []).filter(x => !memberRemShown.has(x.id));
+        const r = await supabase.from('member_reminders').select('id, title, body, created_by, created_at, nav').eq('member_id', me.id).is('seen_at', null).order('created_at');
+        const list = (r.data || []).filter(x => !memberRemShown.has(x.id) && !String(x.nav || '').startsWith('mqt-med:'));
         if (r.error || !list.length) return;
         const team = await loadAllMembers().catch(() => []);
         for (const x of list) {
@@ -33604,6 +33613,79 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
       const ord = JSON.parse(JSON.stringify(cfg.ord || {})); if (ord.chs) ord.chs = ord.chs.filter(c => c !== chCode);
       try { await mqtSaveCfg(mqtProjectId, { specs, ord }); showToast('Capítulo apagado'); renderMqt(); } catch (e) { showError('apagar o capítulo', e); }
     }
+    // ---------- Medidas em conflito: a dos campos, a do texto e a do Revit não batem certo; quem mede decide qual vigora ----------
+    const mqtMedNums = t => { const m = String(t || '').match(/(\d+(?:[.,]\d+)?(?:\s*[x×]\s*\d+(?:[.,]\d+)?)+)\s*mm/i); return m ? m[1].match(/\d+(?:[.,]\d+)?/g).map(n => Number(n.replace(',', '.'))) : null; };
+    const mqtMedTxt = a => a && a.length ? a.map(n => String(n).replace('.', ',')).join(' × ') : '';
+    function mqtMedIssues(cfg, rows, mq) {
+      const out = [], notes = [], revit = [];
+      (rows || []).forEach(r => { const m = String(r.t || '').match(/(\d{2,})x(\d{2,})x(\d{1,})(?!\d)/i), f = String(r.k || '').match(/^[A-Za-z]+/); if (m && f) revit.push({ fam: f[0].toUpperCase(), k: r.k, d: m.slice(1, 4).map(Number) }); });
+      Object.entries(cfg.arm_subs || {}).forEach(([EL, list]) => (list || []).forEach(sb => {
+        const F = mqtExpNums(mqtArmSubDims(sb)).map(Number), T = mqtMedNums(sb.label), why = [];
+        const kn = mqtFull(EL, sb.v);
+        const x = { EL, id: sb.id, kn, F, T: null, R: null, name: String(sb.label || '').replace(MQT_EXP_MED, '').replace(/[\s\-–·,;]+$/, '').replace(new RegExp('^' + kn.replace(/\s+/g, '\\s*') + '\\s*[-–·]?\\s*', 'i'), '').trim() };
+        if (T && F.length && T.some(n => !F.includes(n))) { x.T = T; why.push('txt'); }
+        // o tipo do Revit com a mesma família e duas das três medidas iguais
+        const fam = (EL.match(/^[A-Za-z]+/) || [''])[0].toUpperCase();
+        const okd = sb.ok && sb.ok === mqtArmSubDims(sb);   // já decidida: só volta se a medida mudar
+        if (F.length === 3 && !okd && !revit.some(r => r.fam === fam && [...r.d].sort().join() === [...F].sort().join())) { const r = revit.find(r => { if (r.fam !== fam) return false; const left = [...F]; let same = 0; r.d.forEach(n => { const i = left.indexOf(n); if (i >= 0) { left.splice(i, 1); same++; } }); return same === 2; });
+          if (r) { const left = [...r.d], odd = []; F.forEach((n, i) => { const j = left.indexOf(n); if (j >= 0) left.splice(j, 1); else odd.push(i); }); x.R = F.map((n, i) => i === odd[0] ? left[0] : n); x.Rk = r.k; why.push('rvt'); } }
+        if (!F.length && !T) { x.hint = 'Sem medidas'; why.push('none'); }
+        else if (!okd && /^(ARM|MC)/i.test(EL) && F[2] > 1500) { x.hint = `${mqtMedTxt([F[2]])} mm de profundidade`; why.push('odd'); }
+        if (why.length) out.push(x);
+      }));
+      // o mesmo artigo contado no Revit sem medidas e também à mão, com medidas
+      Object.values(mq?.items || {}).forEach(it => { const EL = String(it.el?.code || '').toUpperCase(), l = cfg.arm_subs?.[EL]; if (it.source === 'model' && l?.length && !it.typeKey && String(it.full).replace(/\s/g, '').toUpperCase() === EL) { const q = Object.values(it.qb || {}).reduce((t, v) => t + Number(v || 0), 0), h = l.reduce((t, b) => t + Object.values(b.q || {}).reduce((u, v) => u + Number(v || 0), 0), 0); notes.push(`<b>${escapeHtml(it.full)}</b>: o Revit conta ${mqtQ(q)}, sem medidas, e há mais ${mqtQ(h)} à mão, com medidas. Confirma que não está contado duas vezes.`); } });
+      out.sort((a, b) => a.kn.localeCompare(b.kn, 'pt', { numeric: true }));
+      return { rows: out, notes };
+    }
+    function openMqtMed(cfg, iss, who = '') {
+      const has = k => iss.rows.some(x => x[k]);
+      const cols = [['F', 'Nos campos', 'à mão'], ['T', 'No texto', 'à mão'], ...(has('R') ? [['R', 'No Revit', 'no modelo']] : [])];
+      openQuickModal('Medidas a decidir', `
+        <div class="field-hint" style="margin-top:0">${who ? `<b>Pedido de ${escapeHtml(who)}.</b> ` : ''}Toca na medida certa em cada linha, ou escreve outra. Em milímetros. As que deixares por escolher ficam como estão.</div>
+        <div class="mm-t" style="--mm:${cols.length}"><div class="mm-r mm-h" aria-hidden="true"><span>Subartigo</span>${cols.map(c => `<span>${c[1]}<small>${c[2]}</small></span>`).join('')}<span>Outra</span></div>
+        ${iss.rows.map((x, i) => `<div class="mm-r" role="group" aria-label="${escapeHtml(x.kn)}"><span class="mm-k"><b>${escapeHtml(x.kn)}</b>${x.name || x.hint ? `<small>${escapeHtml([x.name, x.hint].filter(Boolean).join(' · '))}</small>` : ''}</span>
+          ${cols.map(([k, l]) => x[k]?.length ? `<label class="mm-o"><input type="radio" name="mm-${i}" value="${k}"><span><em>${l}</em>${escapeHtml(mqtMedTxt(x[k]))}</span></label>` : `<span class="mm-n">—</span>`).join('')}
+          <input type="text" class="form-input mm-in" data-mm="${i}" placeholder="Outra" aria-label="Outra medida para ${escapeHtml(x.kn)}, em mm"></div>`).join('')}</div>
+        ${iss.notes.length ? `<div class="mqt-banner warn mm-notes">${iss.notes.map(n => `<div>${n}</div>`).join('')}</div>` : ''}
+        <div id="mm-msg" class="form-msg"></div>
+        <div class="mqt-modal-acts"><button type="button" class="secondary-btn" id="mm-later">Decidir depois</button><button type="button" class="primary-btn" id="mm-ok" disabled>Guardar</button></div>`);
+      document.getElementById('quick-modal').classList.add('qm-wide');
+      const root = document.getElementById('quick-modal-body'), ok = document.getElementById('mm-ok');
+      const parse = v => { const n = (String(v).replace(/mm/gi, '').match(/\d+(?:[.,]\d+)?/g) || []).map(t => Number(t.replace(',', '.'))); return n.length >= 2 && n.length <= 3 && n.every(k => k > 0) ? n : null; };
+      const picks = () => iss.rows.map((x, i) => { const t = root.querySelector(`[data-mm="${i}"]`).value.trim(); if (t) return { x, how: 'O', d: parse(t) }; const r = root.querySelector(`[name="mm-${i}"]:checked`); return r ? { x, how: r.value, d: x[r.value] } : null; }).filter(Boolean);
+      const sync = () => { const n = picks().length; ok.disabled = !n; ok.textContent = n ? `Guardar ${n} ${n === 1 ? 'medida' : 'medidas'}` : 'Guardar'; };
+      root.querySelectorAll('.mm-t input[type=radio]').forEach(r => r.addEventListener('change', () => { r.closest('.mm-r').querySelector('.mm-in').value = ''; sync(); }));
+      root.querySelectorAll('.mm-in').forEach(t => t.addEventListener('input', () => { if (t.value.trim()) t.closest('.mm-r').querySelectorAll('input[type=radio]').forEach(r => { r.checked = false; }); sync(); }));
+      document.getElementById('mm-later').addEventListener('click', () => requestCloseQuickModal());
+      ok.addEventListener('click', async () => {
+        const ps = picks(), bad = ps.find(p => !p.d); if (bad) { formError('mm-msg', `${bad.x.kn}: escreve as medidas em mm, por exemplo 2430 x 600 x 50.`); return; }
+        ok.disabled = true;
+        try {
+          const pid = mqtProjectId, fresh = devMode ? null : (await supabase.from('mqt_project').select('arm_subs').eq('project_id', pid).maybeSingle()).data;
+          const before = { arm_subs: JSON.parse(JSON.stringify((fresh || cfg).arm_subs || {})) }, arm_subs = JSON.parse(JSON.stringify(before.arm_subs)); let n = 0;
+          ps.forEach(({ x, how, d }) => {
+            const sb = (arm_subs[x.EL] || []).find(b => Number(b.id) === Number(x.id)); if (!sb) return;
+            // a medida que vigora fica nos campos (em cm), pela ordem mostrada; sai do texto, para não haver duas
+            if (how !== 'F') { const cm = v => String(Math.round(v * 100) / 1000).replace('.', ','); sb.l = cm(d[0]); sb.a = cm(d[1]); if (d[2]) sb.p = cm(d[2]); else if (how === 'O') sb.p = ''; }
+            sb.label = String(sb.label || '').replace(MQT_EXP_MED, '').replace(/^[\s\-–·,;]+|[\s\-–·,;]+$/g, '').replace(/\s{2,}/g, ' '); sb.ok = mqtArmSubDims(sb); n++;
+          });
+          await mqtSaveW({ arm_subs }, before, `${n} ${n === 1 ? 'medida decidida' : 'medidas decididas'}`, 8000); haptic();
+        } catch (e) { ok.disabled = false; formError('mm-msg', 'Não foi possível guardar: ' + e.message); }
+      });
+    }
+    // Pedido deixado a alguém para decidir as medidas: abre uma vez, ao entrar no MQT do projeto (depois fica o botão «Decidir»)
+    async function mqtMedAsk(cfg, iss) {
+      if (devMode || SANDBOX || !iss.rows.length) return;
+      const pid = mqtProjectId, me = await getCurrentMember(); if (!me?.id) return;
+      const r = await supabase.from('member_reminders').select('id, created_by').eq('member_id', me.id).eq('nav', 'mqt-med:' + pid).is('seen_at', null);
+      const x = (r.data || []).find(y => !memberRemShown.has(y.id)); if (r.error || !x) return;
+      const team = await loadAllMembers().catch(() => []);
+      if (!(await nwWait()) || mqtProjectId !== pid || !document.getElementById('mqt-med')) return;
+      memberRemShown.add(x.id);
+      supabase.from('member_reminders').update({ seen_at: new Date().toISOString() }).eq('id', x.id).then(() => {}, () => {});
+      openMqtMed(cfg, iss, x.created_by !== me.id ? team.find(m => m.id === x.created_by)?.name?.split(' ')[0] || '' : '');
+    }
     async function renderMqtProject(box, lib, projects) {
       const project = projects.find(p => p.id === mqtProjectId);
       const { runs, cfg, revs } = await mqtLoadProject(mqtProjectId);
@@ -33649,8 +33731,10 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
         const revN = viewRev ? viewRev.rev : nextN;
         acts = `<button type="button" class="secondary-btn toolbar-btn btn-caret" id="mqt-xls" aria-haspopup="menu" aria-expanded="false">Exportar${viewRev ? ' ' + mqtRevLabel(viewRev.rev) : ''}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>${viewRev ? (locked ? `<button type="button" class="primary-btn toolbar-btn" id="mqt-open-rev">Abrir ${mqtRevLabel(nextN)}</button>` : '') : `<button type="button" class="secondary-btn toolbar-btn mai-btn" id="mqt-ai" title="O Gemini lê o MQT e aponta omissões, erros e o que traz valor ou proteção">✦ Rever com o Gemini${cfg.ai_review?.pontos?.some(x => !x.state) ? `<em class="alert">${cfg.ai_review.pontos.filter(x => !x.state).length}</em>` : ''}</button><button type="button" class="secondary-btn toolbar-btn" id="mqt-close-rev">Fechar ${mqtRevLabel(nextN)}</button>`}`;
         MQT_HL = cfg.specs?.__hl || {};
+        const med = viewRev ? { rows: [], notes: [] } : mqtMedIssues(cfg, rows, mq); box.__mqtMed = med;
         const missN = mq.issues.missing.reduce((t, m) => t + m.fields.length, 0);
-        body = (!viewRev && missN ? `<div class="mqt-banner warn"><span><b>${mq.issues.missing.length} ${mq.issues.missing.length === 1 ? 'artigo tem' : 'artigos têm'} campos por preencher</b> (${missN} ${missN === 1 ? 'campo' : 'campos'}). A revisão só se fecha com tudo preenchido.</span><button type="button" class="primary-btn toolbar-btn" id="mqt-fill">Preencher agora</button></div>` : '')
+        body = (med.rows.length ? `<div class="mqt-banner warn"><span><b>${med.rows.length} ${med.rows.length === 1 ? 'subartigo com medidas' : 'subartigos com medidas'} por decidir</b>. O que está nos campos, no texto ou no Revit não bate certo, ou falta.</span><button type="button" class="primary-btn toolbar-btn" id="mqt-med">Decidir</button></div>` : '')
+          + (!viewRev && missN ? `<div class="mqt-banner warn"><span><b>${mq.issues.missing.length} ${mq.issues.missing.length === 1 ? 'artigo tem' : 'artigos têm'} campos por preencher</b> (${missN} ${missN === 1 ? 'campo' : 'campos'}). A revisão só se fecha com tudo preenchido.</span><button type="button" class="primary-btn toolbar-btn" id="mqt-fill">Preencher agora</button></div>` : '')
           + (curRev ? `<div class="mqt-banner"><b>${mqtRevLabel(viewRev.rev)}</b> em vigor, fechada a ${escapeHtml(new Date(viewRev.created_at).toLocaleDateString('pt-PT'))}${viewRev.note ? ' · ' + escapeHtml(viewRev.note) : ''}. O MQT está bloqueado: podes consultar e exportar. Para fazer alterações, abre a ${mqtRevLabel(nextN)}.</div>` : viewRev ? `<div class="mqt-banner">A ver a revisão <b>${mqtRevLabel(viewRev.rev)}</b>, fechada a ${escapeHtml(new Date(viewRev.created_at).toLocaleDateString('pt-PT'))}${viewRev.note ? ' · ' + escapeHtml(viewRev.note) : ''}. É uma fotografia: não muda. <button type="button" class="text-btn" id="mqt-rev-back">${locked ? `Voltar à ${mqtRevLabel(lastRev.rev)} em vigor` : 'Voltar ao MQT em curso'}</button></div>` : '')
           + (!viewRev && !latest ? mqtEmptyHtml(true) : '')
           + (!viewRev ? mqtWarnHtml(mq, cfg.specs?.__warn_off || {}) : '')
@@ -33668,6 +33752,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
           <span class="mqt-tabacts">${acts}</span></div>
         <div id="mqt-drop">${body}</div>`;
       mqtWatchSticky(box);
+      if (mqtTab === 'mqt' && document.getElementById('mqt-med')) { const med = box.__mqtMed; document.getElementById('mqt-med').addEventListener('click', () => openMqtMed(cfg, med)); mqtMedAsk(cfg, med).catch(() => {}); }
       { const t0 = mqtTab === 'mqt' && box.querySelector('.mqt-table'); if (t0) mqtSnap(t0, document.getElementById('mqt-find')); }   // diagnóstico no telemóvel (antes de ligar o resto)
       // eventos
       document.getElementById('mqt-home').addEventListener('click', () => { mqtProjectId = ''; mqtViewRev = null; renderMqt(); });
