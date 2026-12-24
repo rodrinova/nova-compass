@@ -9,7 +9,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Compass">
 <!-- Versão da app = número do pull request que a publicou; aparece no aviso de atualização -->
-<meta name="app-version" content="328">
+<meta name="app-version" content="329">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <title>NOVA Compass</title>
 <!-- Ícone: o N ameixa com brilho no fundo preto (assets/brand/gerador/render-icons.js) -->
@@ -1849,6 +1849,10 @@
   @media (hover: hover) { .alert-row .alert-x { opacity: 0; } .alert-row:hover .alert-x, .alert-x:focus-visible { opacity: .75; } }
   .alerts-foot { display: flex; justify-content: space-between; align-items: center; gap: var(--sp-3); }
   .alerts-gone { color: var(--text-2); font-weight: var(--fw-medium); margin-top: var(--sp-2); }
+  .alerts-old { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0 var(--sp-3); }
+  .mr-item { border-top: 1px solid var(--border); } .mr-item:first-child { border-top: 0; }
+  .mr-item summary { padding: var(--sp-3) 0; cursor: pointer; min-height: 44px; } .mr-item summary span { display: block; font-size: .82rem; color: var(--text-2); }
+  .mr-item p { margin: 0 0 var(--sp-3); line-height: 1.5; color: var(--text-2); }
   .ad-list { display: grid; margin-top: var(--sp-3); }
   .ad-row { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-2) 0; border-top: 1px solid var(--border); }
   .ad-row:first-child { border-top: 0; }
@@ -18075,8 +18079,8 @@ Grant-CsApplicationAccessPolicy -PolicyName "NOVA-Compass" -Global</pre>
     }
     function renderDeadlineAlerts(el, rows, breakRows = [], importRows = [], teamRows = []) {
       alertsLastArgs = [el, rows, breakRows, importRows, teamRows];
-      if (!rows.length && !breakRows.length && !importRows.length && !teamRows.length) { el.hidden = true; el.innerHTML = ''; return; }
-      if (alertDismissed === null) { loadAlertDismissed().catch(() => { alertDismissed = new Map(); }).then(() => renderDeadlineAlerts(...alertsLastArgs)); return; }
+      if (!rows.length && !breakRows.length && !importRows.length && !teamRows.length && !memberRems.length && alertDismissed !== null) { el.hidden = true; el.innerHTML = ''; return; }
+      if (alertDismissed === null) { Promise.all([loadAlertDismissed().catch(() => { alertDismissed = new Map(); }), loadMemberRems().catch(() => {})]).then(() => renderDeadlineAlerts(...alertsLastArgs)); return; }
       const today = dateKey(new Date());
       const dayOfMonth = new Date().getDate();
       const items = [];
@@ -18119,7 +18123,7 @@ Grant-CsApplicationAccessPolicy -PolicyName "NOVA-Compass" -Global</pre>
       items.sort((x, y) => x.pri - y.pri || String(x.date).localeCompare(String(y.date)));
       const gone = items.filter(i => alertDismissed.has(i.key));
       const shown = items.filter(i => !alertDismissed.has(i.key));
-      if (!shown.length && !gone.length) { el.hidden = true; el.innerHTML = ''; return; }
+      if (!shown.length && !gone.length && !memberRems.length) { el.hidden = true; el.innerHTML = ''; return; }
       const withX = i => i.html.replace('<div class="alert-row', `<div data-dk="${escapeHtml(i.key)}" class="alert-row`)
         .replace(/<\/div>\s*$/, '<button type="button" class="alert-x" data-dismiss aria-label="Dispensar este aviso" title="Dispensar"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 3l6 6M9 3l-6 6"/></svg></button></div>');
       const SHOW = 3;
@@ -18129,11 +18133,12 @@ Grant-CsApplicationAccessPolicy -PolicyName "NOVA-Compass" -Global</pre>
       el.innerHTML = `<div class="card-head"><h2>Avisos</h2><span>${shown.length ? `${urgentN ? `${urgentN} ${urgentN === 1 ? 'urgente' : 'urgentes'} · ` : ''}${shown.length} no total` : 'Tudo visto'}</span></div>
         ${shown.slice(0, SHOW).map(withX).join('')}
         ${hiddenN ? `<div class="alerts-more"${alertsExpanded ? '' : ' hidden'}>${shown.slice(SHOW).map(withX).join('')}</div>` : ''}
-        ${hiddenN || gone.length ? `<div class="alerts-foot">${hiddenN ? `<button type="button" class="text-btn alerts-toggle" aria-expanded="${alertsExpanded}">${alertsExpanded ? 'Mostrar menos' : `Mais ${hiddenN} ${hiddenN === 1 ? 'aviso' : 'avisos'}`}</button>` : '<span></span>'}${gone.length ? `<button type="button" class="text-btn alerts-gone">Ver dispensados (${gone.length})</button>` : ''}</div>` : ''}`;
+        ${hiddenN || gone.length || memberRems.length ? `<div class="alerts-foot">${hiddenN ? `<button type="button" class="text-btn alerts-toggle" aria-expanded="${alertsExpanded}">${alertsExpanded ? 'Mostrar menos' : `Mais ${hiddenN} ${hiddenN === 1 ? 'aviso' : 'avisos'}`}</button>` : '<span></span>'}<span class="alerts-old">${memberRems.length ? `<button type="button" class="text-btn alerts-rems">Lembretes (${memberRems.length})</button>` : ''}${gone.length ? `<button type="button" class="text-btn alerts-gone">Ver dispensados (${gone.length})</button>` : ''}</span></div>` : ''}`;
       el.querySelectorAll('[data-dismiss]').forEach(b => b.addEventListener('click', e => {
         e.stopPropagation();
         const it = shown.find(i => i.key === b.closest('[data-dk]')?.dataset.dk); if (it) dismissAlert(it);
       }));
+      el.querySelector('.alerts-rems')?.addEventListener('click', () => openMemberRems());
       el.querySelector('.alerts-gone')?.addEventListener('click', () => openDismissedAlerts(gone));
       const tg = el.querySelector('.alerts-toggle');
       if (tg) tg.addEventListener('click', () => {
@@ -29928,8 +29933,24 @@ Grant-CsApplicationAccessPolicy -PolicyName "NOVA-Compass" -Global</pre>
     ], mockNewsSeen = null;
     const nwWait = () => new Promise(res => { const t0 = Date.now(); const tick = () => { const m = document.getElementById('quick-modal'); if (m.style.display !== 'flex' && !document.querySelector('.tour-bubble, .bc-show, .nw-back')) res(true); else if (Date.now() - t0 > 120000) res(false); else setTimeout(tick, 1500); }; tick(); });
     const nwImg = src => src ? `<img class="nw-img" src="${escapeHtml(src)}" alt="" loading="lazy" onerror="this.remove()">` : '';
-    // Lembretes pessoais (member_reminders): aparecem quando a pessoa abre a app ou muda de página, até tocar em «Visto».
-    // Quem o deixou fica no título; vários seguidos aparecem um a seguir ao outro.
+    // Lembretes pessoais (member_reminders): cada um aparece UMA vez, sozinho, e nunca mais (fica visto assim que abre).
+    // Quem o deixou fica no título; vários seguidos aparecem um a seguir ao outro. Para rever: Hoje → Avisos → «Lembretes».
+    let memberRems = [];   // os já vistos, do mais recente para o mais antigo
+    const memberRemShown = new Set();
+    const memberRemHtml = x => `<div class="mr-rem"><b>${escapeHtml(x.title)}</b>${x.body ? `<p>${escapeHtml(x.body).replace(/\n/g, '<br>')}</p>` : ''}</div>`;
+    async function loadMemberRems() {
+      if (devMode || SANDBOX) return memberRems;
+      const me = await getCurrentMember(); if (!me?.id) return memberRems;
+      const r = await supabase.from('member_reminders').select('id, title, body, created_by, created_at, seen_at').eq('member_id', me.id).order('created_at', { ascending: false }).limit(60);
+      if (r.error) throw r.error;
+      return (memberRems = (r.data || []).filter(x => x.seen_at || memberRemShown.has(x.id)));
+    }
+    async function openMemberRems() {
+      let list; try { list = await loadMemberRems(); } catch (e) { showError('abrir os lembretes', e); return; }
+      if (!list.length) { showToast('Não tens lembretes guardados.'); return; }
+      const team = await loadAllMembers().catch(() => []);
+      openQuickModal('Lembretes', `<div class="ad-list">${list.map((x, i) => `<details class="mr-item"${i ? '' : ' open'}><summary><b>${escapeHtml(x.title)}</b><span>${escapeHtml([team.find(m => m.id === x.created_by)?.name?.split(' ')[0], new Date(x.created_at).toLocaleDateString('pt-PT', { day: 'numeric', month: 'long', year: 'numeric' })].filter(Boolean).join(' · '))}</span></summary>${x.body ? `<p>${escapeHtml(x.body).replace(/\n/g, '<br>')}</p>` : ''}</details>`).join('')}</div>`);
+    }
     async function memberRemindersCheck(force = false) {
       if (devMode || SANDBOX || memberRemindersCheck.busy) return;
       const now = Date.now(); if (!force && now - (memberRemindersCheck.at || 0) < 60000) return;
@@ -29937,22 +29958,24 @@ Grant-CsApplicationAccessPolicy -PolicyName "NOVA-Compass" -Global</pre>
       try {
         const me = await getCurrentMember(); if (!me?.id) return;
         const r = await supabase.from('member_reminders').select('id, title, body, created_by, created_at').eq('member_id', me.id).is('seen_at', null).order('created_at');
-        if (r.error || !r.data?.length) return;
+        const list = (r.data || []).filter(x => !memberRemShown.has(x.id));
+        if (r.error || !list.length) return;
         const team = await loadAllMembers().catch(() => []);
-        for (const x of r.data) {
+        for (const x of list) {
           if (!(await nwWait())) return;
           const who = team.find(m => m.id === x.created_by)?.name?.split(' ')[0] || '';
+          memberRemShown.add(x.id);
+          supabase.from('member_reminders').update({ seen_at: new Date().toISOString() }).eq('id', x.id).then(() => {}, () => {});
           await new Promise(done => {
-            openQuickModal(who && x.created_by !== me.id ? `Lembrete de ${who}` : 'Lembrete', `
-              <div class="mr-rem"><b>${escapeHtml(x.title)}</b>${x.body ? `<p>${escapeHtml(x.body).replace(/\n/g, '<br>')}</p>` : ''}</div>
-              <div class="mqt-modal-acts"><button type="button" class="secondary-btn" id="mr-later">Lembrar mais tarde</button><button type="button" class="primary-btn" id="mr-seen">Visto</button></div>`);
-            document.getElementById('mr-later').addEventListener('click', () => { closeQuickModal(); done(); });
-            document.getElementById('mr-seen').addEventListener('click', async () => {
-              await supabase.from('member_reminders').update({ seen_at: new Date().toISOString() }).eq('id', x.id).then(() => {}, () => {});
-              closeQuickModal(); done();
-            });
+            openQuickModal(who && x.created_by !== me.id ? `Lembrete de ${who}` : 'Lembrete', `${memberRemHtml(x)}
+              <div class="field-hint">Não volta a aparecer. Para o rever: Hoje → Avisos → Lembretes.</div>
+              <div class="mqt-modal-acts"><button type="button" class="primary-btn" id="mr-seen">Visto</button></div>`);
+            quickModalCloseHook = done;   // «Visto», ×, Esc ou tocar fora: é o mesmo
+            document.getElementById('mr-seen').addEventListener('click', () => closeQuickModal());
           });
+          memberRems = [x, ...memberRems.filter(y => y.id !== x.id)];
         }
+        if (alertsLastArgs) renderDeadlineAlerts(...alertsLastArgs);
       } finally { memberRemindersCheck.busy = false; }
     }
     async function appOpenNotices() {
@@ -37337,6 +37360,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
       { group: 'Ir para', label: 'Brandbook', keys: 'brandbook marca imagem logotipo identidade', run: () => openBrandModule() },
       { group: 'Ir para', label: 'Mostrar o meu cartão ao cliente (QR em ecrã inteiro)', keys: 'mostrar cartao qr cliente contacto partilhar ja rapido', run: () => showMyCard() },
       { group: 'Ir para', label: 'O meu cartão digital (QR)', keys: 'cartao visita digital qr codigo contacto vcard partilhar cliente whatsapp', run: () => { navStack = []; openBrandModule('card'); } },
+      { group: 'Ir para', label: 'Lembretes que me deixaram', keys: 'lembretes lembrete avisos aviso rever recado mensagem', run: () => openMemberRems() },
       { group: 'Ir para', label: 'Novidades da app', keys: 'novidades novo novas funcionalidades atualizacoes o que mudou', run: () => openNewsHistory() },
       { group: 'Ir para', label: 'LinkedIn: capas, posts e textos da NOVA', keys: 'linkedin capa banner post publicacao logotipo redes sociais rede social perfil pagina empresa', run: () => { navStack = []; openBrandModule('li'); } },
       { group: 'Ir para', label: 'Fundo das reuniões do Teams', keys: 'teams reuniao videochamada fundo virtual background efeitos', run: () => { navStack = []; openBrandModule('teams'); } },
