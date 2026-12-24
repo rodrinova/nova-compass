@@ -9,7 +9,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Compass">
 <!-- Versão da app = número do pull request que a publicou; aparece no aviso de atualização -->
-<meta name="app-version" content="326">
+<meta name="app-version" content="327">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <title>NOVA Compass</title>
 <!-- Ícone: o N ameixa com brilho no fundo preto (assets/brand/gerador/render-icons.js) -->
@@ -35842,25 +35842,38 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
       'Todas as medidas devem ser verificadas em obra antes da execução. O assentamento segue a estereotomia definida no projeto.',
       'A proposta deve ser acompanhada deste ficheiro preenchido. Em caso de divergência, prevalecem os preços unitários.',
     ];
-    // O que cada linha exportada tem de dizer (Excel e PDF), como nos MQT da NOVA («ARM 01 · 1100 × 2400 × 200 mm · Fração A»):
-    // keynote, medidas e designação à cabeça, em cada artigo e em cada subartigo; o descritivo a seguir, sem repetir a cabeça.
+    // O que cada linha exportada tem de dizer (Excel e PDF), como nos MQT da NOVA: «ARM 01 · 1100 × 2400 × 200 mm · Fração A».
+    // Regras: o keynote e as medidas aparecem UMA só vez. Artigo com subartigos: leva só a designação, os keynotes ficam nos
+    // subartigos. O que já está na cabeça sai do descritivo; a medida da designação que o descritivo já explica sai da cabeça.
+    const MQT_EXP_MED = /(?:\b(?:com|c\/)\s+)?(?:\bprof\.?\s*)?\(?\d+(?:[.,]\d+)?(?:\s*[x×]\s*\d+(?:[.,]\d+)?)*\)?\s*mm\b/gi;
+    const mqtExpNums = t => String(t || '').match(/\d+(?:[.,]\d+)?/g) || [];
     function mqtExpLine(l) {
-      const nk = x => String(x || '').replace(/^\s*(?:com|c\/)\s+/i, '').replace(/[\s;.,]+$/, '').replace(/\s+/g, ' ').trim().toLowerCase();
-      const tk = String(l.typeKey || ''), item = l.t === 'item';
-      if (l.t === 'grp') return { kn: String(l.text || '').split(' · ')[0], med: '', head: String(l.text || ''), body: String(l.desc || '').trim(), inline: false };
-      const kn = l.t === 'ch' || mqtNoKn(l.code) ? '' : l.lvl === 3 && tk.includes(' · ') ? tk.split(' · ')[0] : item ? String(l.full || mqtCodeDisp(l.code)) : mqtCodeDisp(l.code);
+      const nk = x => String(x || '').replace(/^\s*(?:com|c\/)\s+/i, '').replace(/[\s;.,]+$/, '').replace(/×/g, 'x').replace(/\s+/g, '').toLowerCase();
+      const tk = String(l.typeKey || ''), item = l.t === 'item', parts = t => String(t || '').split(' · ');
+      const kns = !item || mqtNoKn(l.code) ? [] : [String(l.full || mqtCodeDisp(l.code)), ...(l.lvl === 3 && tk.includes(' · ') ? [parts(tk)[0]] : [])];
       const med = !item ? '' : l.lvl === 3 ? mqtSub3Head(tk) : l.dh || (tk && !tk.startsWith('~') ? mqtTypeDisp(tk) : '');
-      const nm = nk(l.nm) === nk(med) ? '' : String(l.nm || '').trim();
-      const head = [kn, med, nm].filter(Boolean).join(' · ');
-      let body = String(l.text || '').trim();
-      if (kn && l.lvl >= 2) { const m = body.match(/^([A-Za-z]+\s?\d+[a-z]?)\s+[-–·]\s+(?=\S)/); if (m && nk(m[1]).replace(/\s/g, '') === nk(kn).replace(/\s/g, '')) body = body.slice(m[0].length); }
-      if ([nm, med, kn].some(x => x && nk(x) === nk(body))) body = '';
+      let nm = String((l.t === 'grp' ? parts(l.text).slice(1).join(' · ') || l.text : l.nm) || '').trim();
+      let body = String((l.t === 'grp' ? l.desc : l.text) || '').trim();
+      // keynote e medidas da cabeça repetidos no descritivo
+      if (item && l.lvl >= 2) kns.forEach(k => { const m = body.match(/^([A-Za-z]+\s?\d+[a-z]?)(?:\s+[-–·:]\s+|[\s;.]*$)/); if (m && nk(m[1]) === nk(k)) body = body.slice(m[0].length); });
+      if (med && item && l.lvl >= 2) {
+        const have = mqtExpNums(med);
+        body = body.replace(MQT_EXP_MED, x => mqtExpNums(x).every(n => have.includes(n)) ? '' : x).replace(/^[\s\-–·,;.]+|[\s\-–·,;]+$/g, '').replace(/\s{2,}/g, ' ');
+      }
+      if ([nm, med, ...kns].some(x => x && nk(x) === nk(body))) body = '';
+      // medida da designação já dita no descritivo («360 mm» + «c/ desenvolvimento de 360 mm»)
+      if (item && l.lvl >= 2 && body && nm) {
+        const has = n => new RegExp(`(?<!\\d)${n.replace(/[.,]/, '[.,]')}(?!\\d)`).test(body), low = body.toLowerCase();
+        nm = nm.split(/\s+(?:·|—|-)\s+/).filter(sg => !(/\d\s*mm\b/i.test(sg) && mqtExpNums(sg).every(has) && (sg.match(/[a-zà-ú]{3,}/gi) || []).every(w => /^comp$|^alt$|^prof$|^larg$/i.test(w) || low.includes(w.toLowerCase())))).join(' · ');
+      }
+      if (nk(nm) === nk(med) || kns.some(k => nk(k) === nk(nm))) nm = '';
+      const kn = kns.join(' · '), head = [kn, med, nm].filter(Boolean).join(' · ');
       if (l.area) body += `${body ? '\n' : ''}Área global: ${Number(l.area).toLocaleString('pt-PT', { maximumFractionDigits: 2 })} m².`;
-      return { kn, med, head, body, inline: l.lvl >= 2 && !!head && !!body && head.length + body.length < 78 && !body.includes('\n') };
+      return { kn, med, nm, head, body, inline: l.lvl >= 2 && !!head && !!body && head.length + body.length < 78 && !body.includes('\n') };
     }
     // Linhas a que falta informação: nada sai para fora sem se saber
     function mqtExpMissing(ex) {
-      const out = [];
+      const out = [], dnD = l => /^(?:ARM|MC)/i.test(l.code || '') ? Number((String(l.dh || '').match(/\d+/g) || [])[2] || 0) : 0;
       Object.values(ex.src || {}).forEach(ls => (ls || []).forEach(l => {
         if (l.t !== 'item' || l.st === 'del') return;
         const x = mqtExpLine(l), f = [];
@@ -35868,18 +35881,19 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
         if (!l.unit) f.push('sem unidade');
         if (!l.res && !(Number(l.q) > 0)) f.push('sem quantidade');
         if (String(l.typeKey || '').startsWith('~') && !x.med) f.push('sem medidas');
-        if (l.lvl >= 2 && !x.med && !x.body && !String(l.nm || '').trim()) f.push('sem medidas ou descritivo');
+        if (l.lvl >= 2 && !x.med && !x.body && !x.nm) f.push('sem medidas ou descritivo');
         if (l.lvl === 1 && !x.body) f.push('sem descritivo');
         // medidas do texto (em mm) diferentes das dos campos (escritas em cm): uma das duas está errada
         const tm = /mm$/.test(String(l.dh || '')) && String(l.text || '').match(/(\d+(?:\s*[x×]\s*\d+)+)\s*mm/i), dn = tm ? String(l.dh).match(/\d+/g) : null;
         if (tm && tm[1].match(/\d+/g).some(n => !dn.includes(n))) f.push(`o texto diz ${tm[0]} e os campos ${l.dh}`);
+        if (dnD(l) > 1500) f.push(`profundidade de ${dnD(l)} mm`);
         if (f.length) out.push({ num: l.num, name: x.kn || x.head || x.body.slice(0, 60), f });
       }));
       return out;
     }
     async function mqtExpOk(ex) {
       const miss = mqtExpMissing(ex); if (!miss.length) return true;
-      return !!await mqtAsk({ title: `Rever ${miss.length} ${miss.length > 1 ? 'linhas' : 'linha'} antes de exportar`, html: `<p>Há dados em falta ou que não batem certo:</p><ul>${miss.slice(0, 20).map(x => `<li><b>${escapeHtml(x.num)}</b> ${escapeHtml(x.name)}: ${escapeHtml(x.f.join(', '))}</li>`).join('')}</ul>${miss.length > 20 ? `<p class="muted">… e mais ${miss.length - 20}.</p>` : ''}`, acts: [{ label: 'Voltar ao MQT', v: null }, { label: 'Exportar assim', v: true, main: true }] });
+      return !!await mqtAsk({ title: `Rever ${miss.length} ${miss.length > 1 ? 'linhas' : 'linha'} antes de exportar`, html: `<p>Há dados em falta ou que não batem certo:</p><ul>${miss.slice(0, 20).map(x => `<li><b>${escapeHtml(x.num)}</b> ${escapeHtml(x.name)}: ${escapeHtml(x.f.join(', '))}</li>`).join('')}</ul>${miss.length > 20 ? `<p class="muted">… e mais ${miss.length - 20}.</p>` : ''}`, acts: [{ label: 'Exportar assim', v: true }, { label: 'Voltar ao MQT', v: null, main: true }] });
     }
     // Excel a partir das linhas (MQT em curso ou revisão fechada): um ficheiro por bloco, cores e notas das revisões
     async function mqtExportExcel(project, lines, { stats, revN, draft, block }) {
