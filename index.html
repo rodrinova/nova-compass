@@ -9,7 +9,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Compass">
 <!-- Versão da app = número do pull request que a publicou; aparece no aviso de atualização -->
-<meta name="app-version" content="332">
+<meta name="app-version" content="333">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <title>NOVA Compass</title>
 <!-- Ícone: o N ameixa com brilho no fundo preto (assets/brand/gerador/render-icons.js) -->
@@ -32424,9 +32424,12 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
       const decAll = mqtDecOf(cells.slice(start).flatMap(r => numF.map(f => r[cols[f]])));
       numF.forEach(f => { dec[f] = mqtDecOf(cells.slice(start).map(r => r[cols[f]])) || decAll; });
       const rows = [], noQ = [];
+      let grpK = null;   // título do grupo («REVe 01a» sozinho na linha): dá a letra às linhas de baixo que só dizem «REVe 01»
       for (let i = start; i < cells.length; i++) {
         const r = cells[i];
         if (!r.some(c => c)) continue;
+        const only = r.filter(c => c);
+        if (only.length === 1) { const q = mqtLeadKey(only[0], lib), pk = q && !(q.known === false && q.rest) ? mqtParseKey(q.k, lib || undefined) : null; if (pk) grpK = pk.letter && !pk.bad ? { k: q.k, code: pk.code } : null; }
         const first = r.find(c => c) || '';
         if (/^(grand total|total geral|total|totais)\b/i.test(first) && (!r[cols.k] || r[cols.k] === first)) continue;
         const g = k => cols[k] == null ? '' : (r[cols[k]] || '');
@@ -32437,6 +32440,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
         if (st) { const kb = mqtLeadKey(st[1], lib)?.k || st[1]; if (rows.some(x => x.k === kb || x.k === st[1])) continue; o.k = st[1]; if (cols.n == null) o.n = Number(st[2]); }
         // «PRD 10a, dupla placa standard, 48mm»: o keynote é o início; o resto fica como tipo
         const lk = mqtLeadKey(o.k, lib); if (lk && lk.rest && (lk.known || lk.sep)) { o.k = lk.k; if (!o.t) o.t = lk.rest; }
+        if (grpK && o.k && only.length > 1) { const pk = mqtParseKey(o.k, lib || undefined); if (pk && !pk.letter && pk.code === grpK.code) o.k = grpK.k; }
         // subtotais (só números, sem keynote nem tipo) e cabeçalhos de grupo (só o keynote, sem números)
         if (!o.k && !o.t) continue;
         if (numF.length && numF.every(f => o[f] == null)) { if (o.k && r.filter(Boolean).length > 1) noQ.push(o.k); continue; }
@@ -34086,8 +34090,20 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
     // Linhas: data-fc = capítulo a que pertencem, data-fe = artigo (para os subartigos / variantes); botões data-fold="c:…" / "e:…"
     const MQT_CHEV = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M4.5 2.5 8 6l-3.5 3.5"/></svg>';
     const mqtFoldBtn = (key, what) => `<button type="button" class="mqt-fold" data-fold="${escapeHtml(key)}" aria-expanded="true" aria-label="Recolher ou abrir ${escapeHtml(what)}">${MQT_CHEV}</button>`;
-    const mqtFoldGet = scope => { try { return new Set(JSON.parse(localStorage.getItem('mqt-fold:' + scope) || '[]')); } catch (_) { return new Set(); } };
-    const mqtFoldPut = (scope, set) => { try { localStorage.setItem('mqt-fold:' + scope, JSON.stringify([...set])); } catch (_) { /* sem armazenamento: fica só nesta visita */ } };
+    const mqtFoldKey = scope => (scope.startsWith('p:') ? 'mqt-fold2:' : 'mqt-fold:') + scope;   // «2»: nos projetos recomeça tudo aberto (havia artigos fechados a esconder quantidades)
+    const mqtFoldGet = scope => { try { return new Set(JSON.parse(localStorage.getItem(mqtFoldKey(scope)) || '[]')); } catch (_) { return new Set(); } };
+    const mqtFoldPut = (scope, set) => { try { localStorage.setItem(mqtFoldKey(scope), JSON.stringify([...set])); } catch (_) { /* sem armazenamento: fica só nesta visita */ } };
+    // Depois de carregar tabelas: abre os artigos (e os capítulos deles) que vieram nelas, para se ver logo o que entrou
+    function mqtUnfoldRows(pid, lib, cfg, rows) {
+      const F = mqtFoldGet('p:' + pid); if (!F.size) return;
+      Object.values(mqtCompute(lib, rows, { ...(cfg || {}), manual: {} }).items).forEach(it => {
+        if (!(it.qty > 0) || it.source === 'manual') return;
+        const g = lib.elements.find(e => (e.group || []).includes(mqtNorm(it.full)));
+        [it.el, g].forEach(e => { if (e) { F.delete('e:' + e.code.toUpperCase()); F.delete('c:' + e.chapter_code); } });
+        if (it.ch) F.delete('c:' + it.ch);
+      });
+      mqtFoldPut('p:' + pid, F);
+    }
     function mqtAttachFold(table, scope, allBtns = []) {
       const F = mqtFoldGet(scope);
       const apply = () => {
@@ -34975,6 +34991,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
             const row = { project_id: mqtProjectId, version: next, label: document.getElementById('mqt-run-label').value.trim() || null, files: [...parsed.map(p => ({ name: p.name, title: p.title, rows: p.rows.length, ...(prevFiles.some(f => tkey(f) === tkey(p)) ? { upd: prevRun.version } : {}) })), ...kept.map(f => ({ ...f, kept: prevRun.version }))], rows, created_by: me?.id || null, created_at: new Date().toISOString() };
             if (devMode) MOCK_MQT.runs.push({ id: 'mrun-' + Date.now(), ...row });
             else { const r = await supabase.from('mqt_runs').insert(row); if (r.error) throw r.error; }
+            try { mqtUnfoldRows(mqtProjectId, lib, cfg, parsed.flatMap(p => p.rows)); } catch (e) { console.warn(e); }
             closeQuickModal(); haptic(); showToast('Tabelas carregadas');
             mqtTab = 'mqt'; mqtViewRev = null; renderMqt();
           } catch (e) { btn.disabled = false; formError('mqt-imp-msg', 'Não foi possível guardar: ' + e.message); }
