@@ -9,7 +9,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Compass">
 <!-- Versão da app = número do pull request que a publicou; aparece no aviso de atualização -->
-<meta name="app-version" content="331">
+<meta name="app-version" content="332">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <title>NOVA Compass</title>
 <!-- Ícone: o N ameixa com brilho no fundo preto (assets/brand/gerador/render-icons.js) -->
@@ -4802,6 +4802,12 @@
   .mqt-fold:hover, .mqt-fold:focus-visible { color: var(--text); background: var(--surface-2); }
   .mqt-fold-sp { flex: none; width: 22px; margin: 0 2px 0 -4px; }
   tr.fold-h { display: none; }
+  /* artigo fechado: diz o que lá está dentro (subartigos e quantidade) e abre com um toque */
+  .mqt-fsum { display: none; margin: var(--sp-1) 0 0; padding: 4px 10px; border: 1px solid var(--border-strong, var(--border)); border-radius: var(--r-sm); background: none; color: var(--text-2); font: inherit; font-size: var(--fs-sm); text-align: left; cursor: pointer; }
+  .mqt-fsum b { color: var(--text); font-weight: var(--fw-semibold); }
+  tr.folded .mqt-fsum { display: block; }
+  .fd-filtering tr.folded .mqt-fsum { display: none; }
+  .mqt-fsum:hover, .mqt-fsum:focus-visible { color: var(--text); background: var(--surface-2); }
   .mqt-drop-line { position: absolute; z-index: 30; height: 3px; margin-top: -1px; border-radius: 2px; background: var(--accent); box-shadow: 0 0 0 2px var(--surface); pointer-events: none; display: none; }
   .mqt-grid.searching tr.fold-h:not([hidden]) { display: table-row; }
   .mqt-ch[data-foldrow] { cursor: pointer; }
@@ -34296,6 +34302,11 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
       const chSub = {}; let curCh = null;
       lines.forEach(l => { if (l.t === 'ch') curCh = l.num; else if (l.t === 'item' && l.st !== 'del') { const st = stats[String(l.full).toUpperCase()]; if (st) chSub[curCh] = (chSub[curCh] || 0) + Math.round(st.med * l.q * 100) / 100; } });
       const tt = mqtLinesTotal(lines, stats);
+      // artigo fechado: quantos subartigos esconde e a soma das quantidades, por unidade
+      const inArt = {};
+      lines.forEach(l => { if (l.t !== 'item' || !(l.lvl >= 2) || l.st === 'del') return; const o = (inArt[(l.ch || '') + '|' + String(l.code || '').toUpperCase()] ||= { n: 0, u: {} }); o.n++; if (!l.res && Number(l.q) > 0) o.u[l.unit || ''] = (o.u[l.unit || ''] || 0) + Number(l.q); });
+      const foldSum = (l, EL) => { const o = inArt[(l.ch || '') + '|' + EL]; if (!o) return ''; const qs = Object.entries(o.u).map(([u, q]) => `<b>${mqtQ(q)} ${escapeHtml(u)}</b>`).join(' + ');
+        return `<button type="button" class="mqt-fsum" data-fold="e:${escapeHtml(EL)}">${o.n} ${o.n === 1 ? 'subartigo fechado' : 'subartigos fechados'} · ${qs || 'por medir'} · Abrir</button>`; };
       const rows = lines.map(l => {
         const cls = (l.t !== 'ch' && MQT_HL[String(l.code || '').toUpperCase()] ? ' hl' : '') + (l.st ? ` st-${l.st}` : '') + (l.fl && l.fl !== 'var' ? ` fl fl-${l.fl}` : l.dr && l.st !== 'del' ? ' fl fl-dr' : '') + bCls(l);
         const grip = l.st !== 'del' && reorder ? `<button type="button" class="mqt-grip" aria-label="Mover ${escapeHtml(l.full || mqtCodeDisp(l.code))} (↑ ↓)" title="Arrastar para mudar a ordem">${MQT_GRIP}</button>` : '';
@@ -34310,7 +34321,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
         const ownTag = l.st === 'del' || !what ? '' : editable ? `<button type="button" class="mqt-diff-i" data-own-key="${escapeHtml(ownKey)}" data-own-it="${escapeHtml(l.key)}" data-own-el="${escapeHtml(EL)}" data-own-sub="${l.t !== 'item' ? 0 : l.lvl >= 2 ? 1 : 2}" aria-label="Diferente da biblioteca: ${escapeHtml(what)}" title="Diferente da biblioteca: ${escapeHtml(what)}. Toca para ver e repor.">${MQT_DIFF_SVG}</button>` : `<span class="mqt-diff-i" title="Diferente da biblioteca: ${escapeHtml(what)}">${MQT_DIFF_SVG}</span>`;
         const head = (code, nm, keep = false) => `<span class="kn"><b class="kc">${mqtNoKn(l.code) && !keep ? '' : escapeHtml(code)}</b>${ownTag}${marks()}${nm ? `<span class="nm">${escapeHtml(nm)}</span>` : ''}${tags(l)}</span>`;
         if (l.t === 'ch') return `<tr class="mqt-ch${cls}" data-foldrow="c:${escapeHtml(l.key)}"${dk}><td class="art">${mqtFoldBtn('c:' + l.key, 'o capítulo ' + l.text)}${reorder ? `<button type="button" class="mqt-grip" aria-label="Mover o capítulo ${escapeHtml(l.text)} (↑ ↓)" title="Arrastar para mudar a ordem dos capítulos neste projeto">${MQT_GRIP}</button>` : ''}${escapeHtml(l.num)}</td><td colspan="4">${escapeHtml(l.text)}</td><td class="num tt">${chSub[l.num] ? escapeHtml(fmtEUR(chSub[l.num])) : ''}</td></tr>`;
-        if (l.t === 'art') return `<tr class="mqt-it mqt-art${cls}${l.miss ? ' miss' : ''}"${dk}${editable && l.st !== 'del' ? ` data-mqt-art="${escapeHtml(l.key)}" tabindex="0"` : ''}><td class="art">${mqtFoldBtn('e:' + EL, 'os subartigos de ' + mqtCodeDisp(l.code))}${grip}${escapeHtml(l.num)}</td><td class="ds"${l.area ? '' : ' colspan="5"'}>${head(mqtCodeDisp(l.code), l.nm)}<span class="tx">${md(l.text)}</span>${notes(l)}</td>${l.area ? `<td class="un">m²</td><td class="num qt" title="Área global da fachada, a considerar (tabela de paredes do Revit)">${mqtQ(l.area)}</td><td></td><td></td>` : ''}</tr>`;
+        if (l.t === 'art') return `<tr class="mqt-it mqt-art${cls}${l.miss ? ' miss' : ''}"${dk}${editable && l.st !== 'del' ? ` data-mqt-art="${escapeHtml(l.key)}" tabindex="0"` : ''}><td class="art">${mqtFoldBtn('e:' + EL, 'os subartigos de ' + mqtCodeDisp(l.code))}${grip}${escapeHtml(l.num)}</td><td class="ds"${l.area ? '' : ' colspan="5"'}>${head(mqtCodeDisp(l.code), l.nm)}${l.st === 'del' ? '' : foldSum(l, EL)}<span class="tx">${md(l.text)}</span>${notes(l)}</td>${l.area ? `<td class="un">m²</td><td class="num qt" title="Área global da fachada, a considerar (tabela de paredes do Revit)">${mqtQ(l.area)}</td><td></td><td></td>` : ''}</tr>`;
         if (l.t === 'grp') return `<tr class="mqt-it mqt-sub mqt-grp${cls}"${dk}><td class="art">${escapeHtml(l.num)}</td><td class="ds" colspan="5"><span class="kn"><b class="kc">${escapeHtml(l.text)}</b></span>${l.desc ? `<span class="tx">${md(l.desc)}</span>` : ''}</td></tr>`;
         const st = l.st === 'del' ? null : stats[String(l.full).toUpperCase()];
         const val = st ? Math.round(st.med * l.q * 100) / 100 : null;
