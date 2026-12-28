@@ -9,7 +9,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Compass">
 <!-- Versão da app = número do pull request que a publicou; aparece no aviso de atualização -->
-<meta name="app-version" content="334">
+<meta name="app-version" content="335">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <title>NOVA Compass</title>
 <!-- Ícone: o N ameixa com brilho no fundo preto (assets/brand/gerador/render-icons.js) -->
@@ -33069,6 +33069,8 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
       Object.entries(byKey).forEach(([full, rs]) => {
         const { code, letter } = keyInfo[full];
         const el = lib.elByCode[code];
+        // guarnição (GRN) à unidade, com largura e altura no Revit: um subartigo por vão, mesmo que o artigo tenha sido criado à mão
+        if (!el.piece && el._custom && !el._ghost && /^GRN\d/i.test(el.code) && el.unit === 'un' && rs.every(r => mqtMm(r.w) && mqtMm(r.h))) el.piece = /quadro completo|peitoril/i.test(`${el.name} ${el.text}`) ? 'frame4' : 'frame3';
         // subtipo do projeto com outra unidade: mede pelo campo dessa unidade
         if (el.piece && MQT_PIECE[el.piece]) {
           let got = 0;
