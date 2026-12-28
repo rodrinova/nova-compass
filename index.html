@@ -9,7 +9,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Compass">
 <!-- Versão da app = número do pull request que a publicou; aparece no aviso de atualização -->
-<meta name="app-version" content="333">
+<meta name="app-version" content="334">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <title>NOVA Compass</title>
 <!-- Ícone: o N ameixa com brilho no fundo preto (assets/brand/gerador/render-icons.js) -->
@@ -32268,7 +32268,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
     const MQT_HEAD_WORDS = {
       k: /keynote|notas?(?:de)?chave|chavede?nota|codigo|^cod|^ref(?:erencia)?$|^art(?:igo)?s?$|^item$|^mqt/,
       a: /area|superficie|^sup$|^m2$|squaremet/, v: /volume|^vol$|^m3$|cubic/, p: /perimet/,
-      len: /comprimento|^compr?$|length|extensao|^ml$|metroslineares|desenvolvimentolinear/,
+      len: /comprimento|^compr?$|length|extensao|^mls?$|^mts?$|^mtl$|^mtr?s?l?$|^metros?(?:lin.*)?$|desenvolvimentolinear/,
       n: /contagem|contador|^count|quantidade|quantity|^qtd|^qtde|^qty|^quant|^num(?:ero)?(?:de)?(?:pecas|elementos|unidades)?$|^n(?:o|r|umero)?$|unidades|^unids?$|^un$|^pecas?$|elementos$/,
       w: /largura|^larg|width/, h: /altura|^alt$|height/, dp: /profundidade|^prof$|depth/, e: /espessura|^esp$|thickness/,
       tm: /marcad[eo]?tipo|typemark/, t: /tipo|type|familia|family|designacao|descricao|description|^nome$/, c: /categoria|category/,
@@ -32279,7 +32279,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
     // quão certo é o nome da coluna para cada campo (10 = igual, 9 = conhecido, 6 = contém, 5 = quase igual)
     function mqtHeadScores(raw) {
       const n = mqtNormHead(raw), o = {}, set = (k, v) => { if (v > (o[k] || 0)) o[k] = v; };
-      const u = String(raw || '').trim().toLowerCase().replace(/\s/g, ''); if (u === 'm²') set('a', 9); if (u === 'm³') set('v', 9);
+      const u = String(raw || '').trim().toLowerCase().replace(/\s/g, ''); if (u === 'm²') set('a', 9); if (u === 'm³') set('v', 9); if (/^m\.?$|^\(m\)$/.test(u)) set('len', 6);
       if (!n) return o;
       const known = mqtHeadKey(raw); if (known) set(known, MQT_HEADS[known].includes(n) ? 10 : 9);
       Object.entries(MQT_HEAD_WORDS).forEach(([k, re]) => { if (re.test(n) && !(k === 'l' && MQT_NOT_LEVEL.test(n)) && !(k === 't' && /marca|mark/.test(n))) set(k, 6); });
@@ -32414,6 +32414,15 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
           if (!map) cols = mqtGuessCols(heads, cells.slice(start).filter(r => r.some(c => c)), lib).cols;
         }
       }
+      // nenhuma medição reconhecida pelo nome, mas há uma coluna de números: a unidade dos keynotes diz o que ela é (ml → comprimento, m² → área…)
+      let guessed = null, numCol = false;
+      if (!map && hi >= 0 && cols.k != null && !MQT_NUMF.some(f => cols[f] != null)) {
+        const data = cells.slice(start).filter(r => r[cols.k] && r.filter(c => c).length > 1), free = [];
+        for (let c = 0; c < nC; c++) { if (Object.values(cols).includes(c)) continue; const v = data.map(r => r[c]).filter(Boolean); if (v.length && v.length >= data.length * .5 && v.every(x => mqtNum(x, 'x') != null)) free.push({ c, int: v.every(x => /^\d+$/.test(x)) }); }
+        const fr = free.filter(x => !x.int); numCol = fr.length > 0;
+        const need = new Set(data.map(r => { const q = mqtLeadKey(r[cols.k], lib), pk = q && mqtParseKey(q.k, lib || undefined), el = pk && lib?.elByCode[pk.code]; if (!el) return null; const vr = pk.letter && (lib.varsOf[pk.code] || []).find(v => String(v.letter).toUpperCase() === pk.letter); return MQT_UNIT_FIELD[vr?.unit || el.unit] || null; }).filter(Boolean));
+        if (fr.length === 1 && need.size === 1 && [...need][0] !== 'n') { const k = [...need][0]; cols = { ...cols, [k]: fr[0].c }; guessed = { k, name: String(cells[hi][fr[0].c] || '').trim() || `coluna ${fr[0].c + 1}` }; }
+      }
       const headUnit = {};
       if (hi >= 0) Object.entries(cols).forEach(([k, i]) => { const mu = String((start > hi + 1 && cells[hi + 1]?.[i]) || cells[hi]?.[i] || '').match(/\((mm|cm|m)[²³23]?\)/i); if (mu) headUnit[k] = mu[1]; });
       const title = cells.slice(0, Math.max(0, hi)).map(r => r.filter(Boolean).join(' ')).filter(Boolean)[0] || fileName.replace(/\.[^.]+$/, '');
@@ -32444,6 +32453,8 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
         // subtotais (só números, sem keynote nem tipo) e cabeçalhos de grupo (só o keynote, sem números)
         if (!o.k && !o.t) continue;
         if (numF.length && numF.every(f => o[f] == null)) { if (o.k && r.filter(Boolean).length > 1) noQ.push(o.k); continue; }
+        // título de grupo numa tabela sem colunas de números: não é uma peça
+        if (!numF.length && only.length === 1 && nC > 1) { const nx = cells.slice(i + 1).find(x => x.some(c => c)), a = nx && nx.filter(c => c).length > 1 ? mqtParseKey(mqtLeadKey(nx[cols.k], lib)?.k, lib || undefined) : null, b = mqtParseKey(o.k, lib || undefined); if (a && b && a.code === b.code) continue; }
         if (cols.n == null && o.n == null) o.n = 1;
         rows.push(o);
       }
@@ -32453,10 +32464,11 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
       const mf = ['a', 'v', 'len', 'p'].filter(f => cols[f] != null), semM = mf.length ? rows.filter(o => mf.every(f => o[f] == null)) : [];
       const falta = [...noQ, ...semM.map(o => o.k)].filter(Boolean);
       if (falta.length) warnings.push(`${falta.length} linha${falta.length === 1 ? '' : 's'} sem medição legível: ${[...new Set(falta)].slice(0, 8).join(', ')}${new Set(falta).size > 8 ? '…' : ''}.`);
-      const needsMap = !numF.length || !rows.length;
+      const needsMap = !numF.length || !rows.length, askMap = !rows.length || (!numF.length && numCol);
+      if (guessed) warnings.push(`Li a coluna «${guessed.name}» como ${String(MQT_FIELD_LABEL[guessed.k]).toLowerCase()}, pela unidade dos keynotes.`);
       if (!numF.length) warnings.push('Não encontrei a coluna das quantidades (área, comprimento, contagem…).');
       else if (!rows.length) warnings.push('Não encontrei linhas com keynote e quantidade.');
-      return { ...base, rows, cols, warnings, needsMap };
+      return { ...base, rows, cols, warnings, needsMap, askMap };
     }
     // Visualizador: a tabela em colunas, para dizer onde está cada coisa; a escolha fica guardada para a próxima tabela igual
     function openMqtColMapper(p, lib, onDone, onBack) {
@@ -34997,9 +35009,9 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
           } catch (e) { btn.disabled = false; formError('mqt-imp-msg', 'Não foi possível guardar: ' + e.message); }
         });
       };
-      const mapIt = i => openMqtColMapper(parsed[i], lib, res => { parsed[i] = res; const nx = parsed.findIndex(p => !p.rows.length && (p.cells || []).length); if (nx >= 0 && nx !== i) mapIt(nx); else show(); }, show);
+      const mapIt = i => openMqtColMapper(parsed[i], lib, res => { parsed[i] = res; const nx = parsed.findIndex(p => (p.askMap || !p.rows.length) && (p.cells || []).length); if (nx >= 0 && nx !== i) mapIt(nx); else show(); }, show);
       // não conseguiu ler sozinho: abre logo o visualizador da primeira tabela nessa situação
-      const first = parsed.findIndex(p => !p.rows.length && (p.cells || []).length);
+      const first = parsed.findIndex(p => (p.askMap || !p.rows.length) && (p.cells || []).length);
       if (first >= 0) mapIt(first); else show();
     }
     async function mqtDeleteRun(run) {
