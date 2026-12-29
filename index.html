@@ -9,7 +9,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Compass">
 <!-- Versão da app = número do pull request que a publicou; aparece no aviso de atualização -->
-<meta name="app-version" content="335">
+<meta name="app-version" content="336">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <title>NOVA Compass</title>
 <!-- Ícone: o N ameixa com brilho no fundo preto (assets/brand/gerador/render-icons.js) -->
@@ -30846,6 +30846,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
       if (el.piece === 'size') {
         // comprimento × largura (peitoris, soleiras): o Revit às vezes troca largura e profundidade — a maior medida é o comprimento
         const a = W, b = mqtMm(r.dp);
+        if (r._vao && a) return { q: n, typeKey: `${a} mm`, extra: ' — comprimento da peça, igual à largura do vão' };
         if (!a || !b) return null;
         return { q: n, typeKey: `${Math.max(a, b)}x${Math.min(a, b)}`, extra: '' };   // as medidas ficam no título
       }
@@ -31305,7 +31306,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
       const w = mqtCfgClone(cfg), C = pk.code.toUpperCase(), C0 = String(code0 || '').toUpperCase(), cur = lib.elByCode[C];
       const moved = !!ex && C !== C0, keep = {};
       delete w.removed['@' + C];   // estava tirado do MQT: ao escrevê-lo, volta a entrar
-      ['group', 'piece', 'norevit', 'was', 'own'].forEach(k => { if (ex?.[k] != null) keep[k] = ex[k]; });
+      ['group', 'piece', 'vaos', 'norevit', 'was', 'own'].forEach(k => { if (ex?.[k] != null) keep[k] = ex[k]; });
       if (!moved && ex?.stash) keep.stash = ex.stash;
       if (cur && !cur._custom) { pk.code = cur.code; const st = mqtTake(w, lib, C); if (st) keep.stash = st; keep.own = true; if (!moved) mqtPutOrd(w, C, st); }
       const redisp = !!ex && (ex.disp || '') !== (pk.disp || '');
@@ -31536,6 +31537,7 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
           <div id="nw-subs"></div>
         </div></div>
         <div id="nw-revit" class="field-hint"></div>
+        ${ex?.vaos?.length ? `<div class="field-hint">Medido pelos vãos ${escapeHtml(ex.vaos.map(mqtCodeDisp).join(' e '))}: uma peça por vão, com a largura do vão. Atualiza-se com a tabela de vãos do Revit.</div>` : ''}
         <div id="nw-msg" class="form-msg"></div>
         ${ex ? mqtHlHtml(code0) : ''}<div class="mqt-modal-acts">${ex && lib.elByCode[code0.toUpperCase()]?._over ? '<button type="button" class="secondary-btn" id="nw-lib">Voltar ao da biblioteca</button>' : ''}${ex ? '<button type="button" class="secondary-btn danger-text" id="nw-del">Apagar o artigo</button>' : ghostC ? '<button type="button" class="secondary-btn danger-text" id="nw-out">Tirar do MQT</button>' : ''}<button type="button" class="secondary-btn" id="nw-sub" title="Guarda o artigo e cria o subtipo seguinte (a, b, c…)">+ Subtipo</button><button type="button" class="primary-btn" id="nw-save">${ex ? 'Guardar' : 'Acrescentar'}</button></div>`);
       mqtWireHl(cfg);
@@ -32873,7 +32875,8 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
     // Medidas das peças (guarnições, soleiras…) no subtítulo: «940x2120x360» → «940 × 2120 × 360 mm»
     // sub-subartigo (medidas dentro de um subartigo, ex.: painéis da fachada cortina): só as medidas, o keynote já está no subartigo
     const mqtSub3Head = t => { const s = String(t || ''), i = s.lastIndexOf(','); return i >= 0 ? s.slice(i + 1).trim() : s.split(' · ')[0]; };
-    const mqtIsDims = t => /^\d+(x\d+){1,2}$/.test(String(t || ''));
+    // «810 mm»: peça medida pelos vãos (só o comprimento)
+    const mqtIsDims = t => /^\d+(x\d+){1,2}$|^\d+ mm$/.test(String(t || ''));
     const mqtTypeDisp = t => /^\d+(x\d+){1,2}$/.test(String(t)) ? String(t).split('x').join(' × ') + ' mm' : t;
     function mqtMergeText(artText, subText) {
       const at = String(artText || '').trim(), st = String(subText || '').trim().replace(/[;.]\s*$/, '');
@@ -33008,6 +33011,16 @@ ${row('<a href="https://novassociates.com" style="color:#714D79;text-decoration:
         const has = o => Object.keys(o || {}).some(k => { const K = k.toUpperCase(); return keys.some(F => K === F || K.startsWith(F + '|')); });
         return has(cfg.texts) || has(cfg.names);
       };
+      // peitoris e soleiras medidos pelos vãos (custom[código].vaos: ['VE02', 'VE03']): uma peça por vão, com a largura do vão.
+      // Se o Revit trouxer o próprio keynote (PTR 01, SLR 01), vale o que vem do Revit.
+      const rowCode = r => { const c = mqtParseKey(r.k)?.code; return (c && lib._alias?.c[c]) || c || ''; };
+      const vaoRows = Object.entries(cfg.custom || {}).flatMap(([code, c]) => {
+        const C = code.toUpperCase();
+        if (!Array.isArray(c?.vaos) || !c.vaos.length || c.piece !== 'size' || !lib.elByCode[C] || rows.some(r => rowCode(r) === C)) return [];
+        const from = c.vaos.map(mqtNorm);
+        return rows.filter(r => from.includes(rowCode(r))).map(r => ({ k: lib.elByCode[C].code, t: r.t, l: r.l, b: r.b, c: r.c, n: r.n, w: r.w, _vao: r.k }));
+      });
+      if (vaoRows.length) rows = rows.concat(vaoRows);
       const sfaEl = lib.elements.filter(e => /^SFA\d/i.test(e.code) && e.active !== false).sort((a, b) => (a._custom ? 1 : 0) - (b._custom ? 1 : 0) || (Number(a.sort_order) || 0) - (Number(b.sort_order) || 0))[0] || null;
       // área global da fachada cortina, mostrada no artigo SFA: só a da tabela de paredes do Revit (o próprio sistema)
       let sfaArea = 0, sfaWall = 0;
