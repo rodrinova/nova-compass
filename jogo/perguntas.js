@@ -1,10 +1,10 @@
 /* Conteúdo do jogo, em três atos: a entrevista, o ano na oficina, e tu.
    m momento · q pergunta · f factos [número, legenda] · o opções [texto, nota de 0 a 20, comentário do conselho]
-   t moral · j termo técnico · v desenho · n notas (só no telemóvel de quem tem o comando)
+   t moral · j termo técnico · v desenho · n notas de quem apresenta (botão Notas, depois de o conselho falar)
    Cada decisão mexe na cotação: 20 sobe 20%, 10 fica igual, 0 desce 20%. */
 window.TITULO = 'Do esquisso ao saldo';
-window.PESSOAS = [
-  { id: 'rodrigo', n: 'Rodrigo' }, { id: 'ines', n: 'Inês' }, { id: 'nuno', n: 'Nuno' },
+window.PESSOAS = [ /* quem joga; o Rodrigo apresenta no computador */
+  { id: 'ines', n: 'Inês' }, { id: 'nuno', n: 'Nuno' },
   { id: 'catarina', n: 'Catarina' }, { id: 'rute', n: 'Rute' }, { id: 'pedro', n: 'Pedro' }
 ];
 

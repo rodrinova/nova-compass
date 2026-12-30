@@ -2,9 +2,10 @@
 
 Jogo ao vivo da NOVA: um ecrã grande e um telemóvel por pessoa.
 
-- **Ecrã grande:** `?ecra`. Mostra o QR e o código de quatro algarismos.
-- **Telemóveis:** leem o QR, ou abrem a página e escrevem o código.
-- **Avançar:** botão, barra de espaço ou seta direita. Quem pedir o comando avança pelo telemóvel e recebe as notas de apresentação.
+- **Computador (quem apresenta):** abre `/jogo/`. Mostra o QR e o código de quatro algarismos. `?ecra` força este modo.
+- **Telemóveis (quem joga):** leem o QR, ou abrem o mesmo endereço e escrevem o código. `?entrar` força este modo.
+- **Avançar:** só no computador, com o botão, a barra de espaço ou a seta direita.
+- **Cada pergunta:** quantos já responderam, depois as respostas em percentagem, depois as notas do conselho, a explicação e as cotações.
 - **Ensaio num só computador:** `?ecra&local`, com `&local` também nos telemóveis.
 
 ## Como funciona
