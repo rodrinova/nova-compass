@@ -1,9 +1,19 @@
 # Do esquisso ao saldo
 
-Jogo de perguntas da NOVA. Ecrã grande: `jogo/?ecra`. Telemóveis: código QR no ecrã.
+Jogo ao vivo da NOVA: um ecrã grande e um telemóvel por pessoa.
 
-- `perguntas.js`: perguntas, respostas, explicações, nomes e equipas. Para mudar conteúdo, basta este ficheiro.
-- `simbolos.js`: símbolos sorteados.
-- `jogo.js`, `jogo.css`: funcionamento e aspeto.
-- Os telemóveis falam com o ecrã por um canal Supabase Realtime temporário. Não há tabelas nem escrita na base de dados.
-- Ensaio num só computador, sem internet: abrir `?ecra&local` e, noutros separadores, `?s=CÓDIGO&local`.
+- **Computador (quem apresenta):** abre `/jogo/`. Mostra o QR e o código de quatro algarismos. `?ecra` força este modo.
+- **Telemóveis (quem joga):** leem o QR, ou abrem o mesmo endereço e escrevem o código. `?entrar` força este modo.
+- **Avançar:** só no computador, com o botão, a barra de espaço ou a seta direita.
+- **Cada pergunta:** quantos já responderam, depois as respostas em percentagem, depois as notas do conselho, a explicação e as cotações.
+- **Ensaio num só computador:** `?ecra&local`, com `&local` também nos telemóveis.
+
+## Como funciona
+
+Três atos, 14 decisões. Cada pessoa é CEO da sua oficina, com cotação inicial de 10 euros. O conselho dá uma nota de 0 a 20 a cada opção: 20 sobe a cotação 20%, 10 deixa-a igual, 0 desce-a 20%. Não decidir vale 5.
+As perguntas, notas e textos estão em `perguntas.js`.
+
+## Técnica
+
+Sem compilação. As decisões passam por um canal Realtime temporário do Supabase e nada é escrito na base de dados.
+Sintaxe até ES2019 e CSS sem funções recentes (Safari 13.1, Chrome 80). Só se animam `transform` e `opacity`.
