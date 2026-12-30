@@ -39,13 +39,14 @@ PASSOS.push({ t: 'metas' }, { t: 'fim' });
 const PRIM = PASSOS.findIndex(p => p.k === 0);
 
 function canal(cod, ouvir, estado) {
-  if (DEMO) { setTimeout(() => estado(true)); return () => {}; }
+  if (DEMO) { setTimeout(() => estado(true)); const f = () => {}; f.refazer = f; return f; }
   if (par.has('local')) { /* ensaio num só computador, sem internet */
     const b = new BroadcastChannel('jogo-' + cod);
     b.onmessage = e => ouvir(e.data); setTimeout(() => estado(true));
-    return m => b.postMessage(m);
+    const f = m => b.postMessage(m); f.refazer = () => {}; return f;
   }
-  const sb = window.supabase.createClient(URL_SB, KEY, { auth: { persistSession: false, autoRefreshToken: false } });
+  const cliente = () => window.supabase.createClient(URL_SB, KEY, { auth: { persistSession: false, autoRefreshToken: false } });
+  let sb = cliente();
   let ch = null, vivo = false, espera = 0;
   const abrir = () => {
     const este = ch = sb.channel('nova-jogo-' + cod, { config: { broadcast: { self: false } } });
@@ -56,7 +57,10 @@ function canal(cod, ouvir, estado) {
     });
   };
   abrir();
-  return m => { if (vivo) ch.send({ type: 'broadcast', event: 'm', payload: m }); };
+  const f = m => { if (vivo) ch.send({ type: 'broadcast', event: 'm', payload: m }); };
+  /* um telemóvel que esteve bloqueado pode ficar com uma ligação morta: começa-se outra de raiz */
+  f.refazer = () => { const velho = sb; clearTimeout(espera); ch = null; vivo = false; sb = cliente(); abrir(); try { velho.realtime.disconnect(); } catch (e) { /* já estava fechada */ } };
+  return f;
 }
 
 /* ================= ecrã grande ================= */
@@ -252,6 +256,12 @@ function telemovel(cod) {
     if (eu && m.on[eu] == null) env({ t: 'entrar', id: eu });
     pintar();
   }, v => { if (v) env({ t: 'ola' }); });
+  let refeito = Date.now(), aceso = null;
+  /* enquanto se joga o ecrã não se apaga (onde o browser deixa); ao voltar, pede logo o estado */
+  const acende = () => { if (eu && navigator.wakeLock && !aceso && !document.hidden) { aceso = navigator.wakeLock.request('screen'); aceso.then(l => l.addEventListener('release', () => { aceso = null; }), () => { aceso = null; }); } };
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { env({ t: 'ola' }); acende(); } });
+  document.addEventListener('click', acende);
+  setInterval(() => { const a = Date.now(); if (!document.hidden && a - visto > 7000 && a - refeito > 7000) { refeito = a; env.refazer(); } }, 1000);
   const mandar = m => env(Object.assign({}, m, { id: eu }));
   setInterval(() => { if (pend && E && E.ph === 'q') mandar(pend); if (Date.now() - visto > 6000) { env({ t: 'ola' }); pintar(); } }, 1500);
   setInterval(() => { const t = $('#tmp'); if (t) t.textContent = prazo ? Math.max(0, Math.ceil((prazo - Date.now()) / 1000)) + ' s' : ''; }, 250);
@@ -267,7 +277,7 @@ function telemovel(cod) {
     else if (!eu) h = `<h1>Quem és tu?</h1><p class="sub">Fica entre nós até ao fim do jogo.</p><div class="esc">${PESSOAS.map(x => `<button class="cart" data-eu="${x.id}">${x.n}${E.on[x.id] != null ? '<small>já entrou</small>' : ''}</button>`).join('')}</div>`;
     else if (!dentro) h = '<h1>A registar a tua oficina</h1>';
     else if (p.t === 'sala') h = `${av(sim, 'av-g')}<h1>${marca(sim)}</h1><p class="sub">É a tua oficina. Não mostres a ninguém, sobretudo a quem dorme contigo.</p><button class="tx" id="troca">Não sou ${pess(eu).n}</button>`;
-    else if (p.k != null && E.ph === 'q') h = `<h2>${p.it.q}</h2>${p.it.f.length ? `<p class="fc">${p.it.f.map(x => `<span><b>${x[0]}</b> ${x[1]}</span>`).join('')}</p>` : ''}${p.it.o.map((o, i) => `<button class="op ${minha != null ? (minha === i ? 'eu' : 'no') : ''}" data-c="${i}" ${minha != null ? 'disabled' : ''}><b>${LETRA[i]}</b><span>${o[0]}</span></button>`).join('')}${minha != null ? '<p class="sub">Resposta entregue. Já não dá para mudar.</p>' : ''}`;
+    else if (p.k != null && E.ph === 'q') h = `<h2>${p.it.q}</h2>${p.it.f.length ? `<p class="fc">${p.it.f.map(x => `<span><b>${x[0]}</b> ${x[1]}</span>`).join('')}</p>` : ''}${p.it.o.map((o, i) => `<button class="op ${minha != null ? (minha === i ? 'eu' : 'no') : ''}" data-c="${i}" ${minha != null ? 'disabled' : ''}><b>${LETRA[i]}</b><span>${o[0]}</span></button>`).join('')}<p class="sub">${minha != null ? 'Resposta entregue. Já não dá para mudar.' : 'Só podes responder uma vez.'}</p>`;
     else if (p.k != null && E.ph === 'v') h = `<h1>As respostas estão no ecrã</h1><p class="sub">${minha == null ? 'A tua não chegou a tempo.' : `Escolheste a ${LETRA[minha]}. Podes negar.`}</p>`;
     else if (delib) h = '<h1>O conselho está a deliberar</h1><p class="sub">Olha para o ecrã grande.</p>';
     else if (p.k != null && E.ph === 'r') { const n = minha == null ? 5 : p.it.o[minha][1], d = (n - 10) * 2; h = `<div class="nt-g ${cor(n)}"><i style="transform:scaleX(${n / 20})"></i><strong>${n}</strong><span>${d ? pct(d) + ' na cotação' : 'Cotação igual'}</span></div><h2>${minha == null ? 'Não decidir também é uma decisão.' : p.it.o[minha][2]}</h2>${minha == null ? '' : `<p class="sub">${LETRA[minha]}. ${p.it.o[minha][0]}</p>`}`; }
@@ -276,7 +286,7 @@ function telemovel(cod) {
     else if (p.t === 'metas') h = E.metas.indexOf(eu) >= 0 && !edita ? '<h1>Fica em ata</h1><p class="sub">Há cinco testemunhas.</p><button class="tx" id="edita">Mudar o texto</button>' : '<h1>Daqui a 10 anos. E este mês?</h1><p class="sub">Aparece no ecrã, com o teu nome.</p><textarea id="meta" maxlength="140" aria-label="A tua meta" placeholder="Daqui a 10 anos quero... Por isso, este mês vou..."></textarea><button class="bt" id="pmeta">Mandar para o ecrã</button>';
     else if (p.t === 'fim') h = `${av(sim, 'av-g')}<h1>${E.lug[eu]}.º lugar, a ${eur(E.cot[eu])}</h1><p class="sub">Para levar para casa:</p><ul class="cad">${PERGS.map(x => `<li class="cart"><b>${x.t}</b><span>${x.j}</span></li>`).join('')}</ul>`;
     else h = `${av(sim, 'av-g')}<h1>${p.t === 'ato' ? ATOS[p.a].nome : 'Olha para o ecrã grande'}</h1><p class="sub">${p.t === 'ato' ? ATOS[p.a].intro : 'É lá que as coisas acontecem.'}</p>`;
-    app.innerHTML = `<div class="tel">${dentro ? `<header>${av(sim)}<span>${marca(sim)}</span>${p.k != null && E.ph === 'q' ? '<span id="tmp" class="sub"></span>' : ''}<em>${delib ? '' : eur(E.cot[eu])}</em></header>` : ''}${E && perdido ? '<p class="av-l">Perdemos o ecrã grande. A tentar voltar.</p>' : ''}<main class="${nova ? 'ent' : ''}">${h}</main></div>`;
+    app.innerHTML = `<div class="tel">${dentro ? `<header>${av(sim)}<span>${marca(sim)}</span>${p.k != null && E.ph === 'q' ? '<span id="tmp" class="sub"></span>' : ''}<em>${delib ? '' : eur(E.cot[eu])}</em></header>` : ''}${E && perdido ? '<p class="av-l">Perdemos o ecrã grande. A tentar voltar.</p>' : ''}<main class="${nova ? 'ent' : ''}${p && p.k != null && E.ph === 'q' ? ' vt' : ''}">${h}</main></div>`;
     if (nova) scrollTo(0, 0);
     if ($('textarea') && txt) $('textarea').value = txt;
     const on = (s, f) => $$(s).forEach(b => b.addEventListener('click', () => f(b)));
